@@ -1,4 +1,9 @@
-import { DEFAULT_INTELLIGENCE, intelligenceKeys, type IntelligenceKey } from 'schemas/intelligenceSchema';
+import {
+	DEFAULT_INTELLIGENCE,
+	INTELLIGENCE_OPTIONS,
+	intelligenceKeys,
+	type IntelligenceKey,
+} from 'schemas/intelligenceSchema';
 import { Brain, ChevronsUpDown } from 'lucide-react';
 import { forwardRef, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@reactor/ui/button';
@@ -109,7 +114,7 @@ const IntelligenceCombobox = forwardRef<HTMLButtonElement, IntelligenceSelectorP
 						<div className="flex h-[400px] max-h-[70vh] md:h-[400px]">
 							<IntelligenceList
 								listId={listId}
-								options={Object.values(intelligences)}
+								options={INTELLIGENCE_OPTIONS}
 								selected={selected}
 								onSelect={handleSelect}
 								onHover={handleHover}

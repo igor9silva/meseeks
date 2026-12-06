@@ -103,7 +103,7 @@ export const intelligenceKeys = z.enum([
 	'moonshot/kimi-2',
 	'moonshot/kimi-2.5',
 
-	// Inception Labs
+	// retained for saved task and skill settings
 	'inception/mercury-2',
 
 	// Cerebras
@@ -120,6 +120,15 @@ export const intelligenceKeys = z.enum([
 	'openrouter/GLM-4.5-Air',
 	'openrouter/GLM-4.5',
 ]);
+
+const deepSeekV4Flash = {
+	key: 'deepseek/deepseek-v4-flash',
+	name: 'DeepSeek V4 Flash',
+	provider: 'DeepSeek',
+	pricing: buildPricing({ input: 0.14, output: 0.28 }),
+	context: buildContext(1_000_000),
+	intelligenceLevel: 6,
+} satisfies Intelligence;
 
 export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
 	//
@@ -403,14 +412,7 @@ export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
 		context: buildContext(1_000_000),
 		intelligenceLevel: 8,
 	},
-	'deepseek/deepseek-v4-flash': {
-		key: 'deepseek/deepseek-v4-flash',
-		name: 'DeepSeek V4 Flash',
-		provider: 'DeepSeek',
-		pricing: buildPricing({ input: 0.14, output: 0.28 }),
-		context: buildContext(1_000_000),
-		intelligenceLevel: 6,
-	},
+	'deepseek/deepseek-v4-flash': deepSeekV4Flash,
 	'deepseek/deepseek-v3': {
 		key: 'deepseek/deepseek-v3',
 		name: 'DeepSeek V3',
@@ -445,12 +447,9 @@ export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
 	//         Inception Labs
 	// ==============================
 	'inception/mercury-2': {
+		...deepSeekV4Flash,
 		key: 'inception/mercury-2',
-		name: 'Mercury 2',
-		provider: 'Inception Labs',
-		pricing: buildPricing({ input: 0.25, output: 0.75 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 5,
+		replacedBy: deepSeekV4Flash.key,
 	},
 
 	// ==============================
@@ -531,8 +530,11 @@ export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
 	},
 };
 
+export const INTELLIGENCE_OPTIONS = Object.values(INTELLIGENCES).filter(({ replacedBy }) => replacedBy === undefined);
+
 export const intelligenceSchema = z.object({
 	key: intelligenceKeys,
+	replacedBy: intelligenceKeys.optional(),
 	name: z.string(),
 	description: z.string().optional(),
 	provider: z.string(), // TODO: enforce that this is a valid provider

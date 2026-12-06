@@ -275,9 +275,8 @@ export function modelFrom(
 	taskPreferredIntelligence?: z.infer<typeof intelligenceKeys>,
 ): z.infer<typeof intelligenceKeys> {
 	//
-	if (skillModel === 'auto') return taskPreferredIntelligence ?? DEFAULT_INTELLIGENCE;
-
-	return skillModel;
+	const model = skillModel === 'auto' ? (taskPreferredIntelligence ?? DEFAULT_INTELLIGENCE) : skillModel;
+	return INTELLIGENCES[model]?.replacedBy ?? model;
 }
 
 // Update existing action details with response data

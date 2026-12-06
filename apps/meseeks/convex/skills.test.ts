@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { executeTool, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { tool } from 'ai';
 import { normalizeSkillSchema, zodToString } from 'lib/persistedSkillSchema';
-import { newSkillSchema, skillSchema } from 'schemas/skill';
+import { INTELLIGENCES, INTELLIGENCE_OPTIONS } from 'schemas/intelligenceSchema';
+import { decisionConfigSchema, newSkillSchema, skillSchema } from 'schemas/skill';
+import { taskSchema } from 'schemas/taskSchema';
 import { userSchema } from 'schemas/userSchema';
 import { skillInputSchema } from 'skills/inputSchema';
 import schema from './schema';
@@ -38,6 +40,7 @@ const testEnvironment = {
 const previousEnvironment = new Map(Object.keys(testEnvironment).map((key) => [key, process.env[key]]));
 Object.assign(process.env, testEnvironment);
 const { createSkill, findSkillByOwner, replaceProSkills, updateSkill } = await import('./skills.private');
+const { modelFrom } = await import('skills/createAITool');
 for (const [key, value] of previousEnvironment) {
 	if (value === undefined) delete process.env[key];
 	else process.env[key] = value;
@@ -60,6 +63,22 @@ const skill = newSkillSchema.parse({
 	config: { url: 'https://example.invalid', method: 'POST', headers: {}, paramMappings: [] },
 });
 const original = '{"type":"object","properties":{"value":{"type":"string"}}}';
+
+test('Mercury is hidden from the picker and saved settings use its catalog replacement', () => {
+	const mercury = 'inception/mercury-2';
+	const replacement = 'deepseek/deepseek-v4-flash';
+	const savedSkillModel = decisionConfigSchema.shape.model.parse(mercury);
+	const savedTaskModel = taskSchema.shape.preferredIntelligence.parse(mercury);
+
+	expect(savedSkillModel).toBe(mercury);
+	expect(savedTaskModel).toBe(mercury);
+	expect(INTELLIGENCE_OPTIONS.map(({ key }) => key)).not.toContain(mercury);
+	expect(INTELLIGENCES[mercury].replacedBy).toBe(replacement);
+	expect(INTELLIGENCES[mercury].pricing).toEqual(INTELLIGENCES[replacement].pricing);
+	expect(modelFrom(savedSkillModel, 'openai/gpt-4.1-mini')).toBe(replacement);
+	expect(modelFrom('auto', savedTaskModel)).toBe(replacement);
+	expect(modelFrom('openai/gpt-4.1-mini', savedTaskModel)).toBe('openai/gpt-4.1-mini');
+});
 
 describe('stored skill schema writes', () => {
 	test('creation and editing normalize schemas', async () => {
