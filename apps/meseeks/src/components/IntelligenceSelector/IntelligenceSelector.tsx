@@ -1,4 +1,9 @@
-import { DEFAULT_INTELLIGENCE, intelligenceKeys, type IntelligenceKey } from 'schemas/intelligenceSchema';
+import {
+	DEFAULT_INTELLIGENCE,
+	intelligenceKeys,
+	resolveIntelligence,
+	type IntelligenceKey,
+} from 'schemas/intelligenceSchema';
 import { Brain, ChevronsUpDown } from 'lucide-react';
 import { forwardRef, Suspense, useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@reactor/ui/button';
@@ -36,24 +41,23 @@ const IntelligenceCombobox = forwardRef<HTMLButtonElement, IntelligenceSelectorP
 
 		const [open, setOpen] = useState(false);
 		const [hovered, setHovered] = useState<IntelligenceKey | null>(null);
-		const [selected, setSelected] = useState<IntelligenceKey>(value ?? DEFAULT_INTELLIGENCE);
+		const [selected, setSelected] = useState(() => resolveIntelligence(value ?? DEFAULT_INTELLIGENCE));
 		const listId = useId();
 
 		useEffect(() => {
-			setSelected(value ?? DEFAULT_INTELLIGENCE);
+			setSelected(resolveIntelligence(value ?? DEFAULT_INTELLIGENCE));
 		}, [value]);
 
-		const selectedOption = Object.values(intelligences).find(
-			(intelligence) => intelligence.key === selected, //
-		);
+		const selectedOption = intelligences[selected];
 
 		const handleSelect = useCallback(
 			(key: string) => {
 				const parsed = intelligenceKeys.safeParse(key);
 				if (parsed.success) {
+					const selected = resolveIntelligence(parsed.data);
 					setOpen(false);
-					setSelected(parsed.data);
-					onChange(parsed.data);
+					setSelected(selected);
+					onChange(selected);
 				} else {
 					console.error('Invalid intelligence key', key);
 				}

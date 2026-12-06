@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Doc } from 'convex/_generated/dataModel';
 import { asDollars } from 'lib/money';
-import { INTELLIGENCES } from 'schemas/intelligenceSchema';
+import { INTELLIGENCES, resolveIntelligence } from 'schemas/intelligenceSchema';
 import { Share } from 'lucide-react';
 import { Badge } from '@reactor/ui/badge';
 import { Button } from '@reactor/ui/button';
@@ -69,7 +69,7 @@ export function SkillCard({
 					<div className="flex flex-wrap items-center gap-2">
 						{skill.kind === 'soft' ? (
 							<Badge variant="secondary" className="text-xs font-medium">
-								{skill.config.model}
+								{skill.config.model === 'auto' ? 'auto' : resolveIntelligence(skill.config.model)}
 							</Badge>
 						) : (
 							<Badge variant="secondary">HTTP</Badge>
@@ -198,7 +198,7 @@ function Pricing({ skill }: { skill: Doc<'skills'> }) {
 		);
 	}
 
-	const price = INTELLIGENCES[skill.config.model].pricing;
+	const price = INTELLIGENCES[resolveIntelligence(skill.config.model)].pricing;
 
 	return (
 		<div className="flex items-center justify-between w-full">

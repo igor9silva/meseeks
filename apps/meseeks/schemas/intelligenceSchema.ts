@@ -40,7 +40,13 @@ const buildPricing = ({ input, output }: { input: number; output: number }) => {
 	};
 };
 
-export const DEFAULT_INTELLIGENCE: IntelligenceKey = 'deepseek/deepseek-v4-flash';
+const RETIRED_MERCURY = 'inception/mercury-2';
+
+export const DEFAULT_INTELLIGENCE: ActiveIntelligenceKey = 'deepseek/deepseek-v4-flash';
+
+export function resolveIntelligence(key: IntelligenceKey): ActiveIntelligenceKey {
+	return key === RETIRED_MERCURY ? DEFAULT_INTELLIGENCE : key;
+}
 
 // dynamically chooses the intelligence to use based on the available energy
 export const INTELLIGENCE_PROGRESSION = {
@@ -103,8 +109,8 @@ export const intelligenceKeys = z.enum([
 	'moonshot/kimi-2',
 	'moonshot/kimi-2.5',
 
-	// Inception Labs
-	'inception/mercury-2',
+	// retained for stored task preferences and skill configs
+	RETIRED_MERCURY,
 
 	// Cerebras
 	'cerebras/qwen3-235b',
@@ -121,7 +127,7 @@ export const intelligenceKeys = z.enum([
 	'openrouter/GLM-4.5',
 ]);
 
-export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
+export const INTELLIGENCES: Record<ActiveIntelligenceKey, Intelligence> = {
 	//
 
 	// ==============================
@@ -442,18 +448,6 @@ export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
 	},
 
 	// ==============================
-	//         Inception Labs
-	// ==============================
-	'inception/mercury-2': {
-		key: 'inception/mercury-2',
-		name: 'Mercury 2',
-		provider: 'Inception Labs',
-		pricing: buildPricing({ input: 0.25, output: 0.75 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 5,
-	},
-
-	// ==============================
 	//           Cerebras
 	// ==============================
 	'cerebras/qwen3-235b': {
@@ -554,4 +548,5 @@ export const intelligenceSchema = z.object({
 });
 
 export type IntelligenceKey = z.infer<typeof intelligenceKeys>;
+export type ActiveIntelligenceKey = Exclude<IntelligenceKey, typeof RETIRED_MERCURY>;
 export type Intelligence = z.infer<typeof intelligenceSchema>;
