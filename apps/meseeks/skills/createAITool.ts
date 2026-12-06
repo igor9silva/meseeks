@@ -9,7 +9,7 @@ import { asDollars } from 'lib/money';
 import { skillInputSchema } from './inputSchema';
 import { askMagicRock, type MagicRockContext } from 'convex/magicRock.private';
 import { env } from 'schemas/envSchema';
-import { DEFAULT_INTELLIGENCE, INTELLIGENCES, MERCURY_2, intelligenceKeys } from 'schemas/intelligenceSchema';
+import { DEFAULT_INTELLIGENCE, INTELLIGENCES, intelligenceKeys } from 'schemas/intelligenceSchema';
 import type { AITool, AIToolResult } from 'schemas/toolSchema';
 
 export function createAITool(
@@ -276,7 +276,7 @@ export function modelFrom(
 ): z.infer<typeof intelligenceKeys> {
 	//
 	const model = skillModel === 'auto' ? (taskPreferredIntelligence ?? DEFAULT_INTELLIGENCE) : skillModel;
-	return model === MERCURY_2 ? DEFAULT_INTELLIGENCE : model;
+	return INTELLIGENCES[model]?.replacedBy ?? model;
 }
 
 // Update existing action details with response data
