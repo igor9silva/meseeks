@@ -1,7 +1,7 @@
 import {
 	DEFAULT_INTELLIGENCE,
+	INTELLIGENCE_OPTIONS,
 	intelligenceKeys,
-	resolveIntelligence,
 	type IntelligenceKey,
 } from 'schemas/intelligenceSchema';
 import { Brain, ChevronsUpDown } from 'lucide-react';
@@ -41,23 +41,24 @@ const IntelligenceCombobox = forwardRef<HTMLButtonElement, IntelligenceSelectorP
 
 		const [open, setOpen] = useState(false);
 		const [hovered, setHovered] = useState<IntelligenceKey | null>(null);
-		const [selected, setSelected] = useState(() => resolveIntelligence(value ?? DEFAULT_INTELLIGENCE));
+		const [selected, setSelected] = useState<IntelligenceKey>(value ?? DEFAULT_INTELLIGENCE);
 		const listId = useId();
 
 		useEffect(() => {
-			setSelected(resolveIntelligence(value ?? DEFAULT_INTELLIGENCE));
+			setSelected(value ?? DEFAULT_INTELLIGENCE);
 		}, [value]);
 
-		const selectedOption = intelligences[selected];
+		const selectedOption = Object.values(intelligences).find(
+			(intelligence) => intelligence.key === selected, //
+		);
 
 		const handleSelect = useCallback(
 			(key: string) => {
 				const parsed = intelligenceKeys.safeParse(key);
 				if (parsed.success) {
-					const selected = resolveIntelligence(parsed.data);
 					setOpen(false);
-					setSelected(selected);
-					onChange(selected);
+					setSelected(parsed.data);
+					onChange(parsed.data);
 				} else {
 					console.error('Invalid intelligence key', key);
 				}
@@ -113,7 +114,7 @@ const IntelligenceCombobox = forwardRef<HTMLButtonElement, IntelligenceSelectorP
 						<div className="flex h-[400px] max-h-[70vh] md:h-[400px]">
 							<IntelligenceList
 								listId={listId}
-								options={Object.values(intelligences)}
+								options={INTELLIGENCE_OPTIONS}
 								selected={selected}
 								onSelect={handleSelect}
 								onHover={handleHover}

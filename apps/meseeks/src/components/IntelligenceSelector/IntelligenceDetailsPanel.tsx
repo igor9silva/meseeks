@@ -1,5 +1,5 @@
 import { useCommandState } from '@reactor/ui/command';
-import { INTELLIGENCES, intelligenceKeys, resolveIntelligence, type IntelligenceKey } from 'schemas/intelligenceSchema';
+import { INTELLIGENCES, intelligenceKeys, type IntelligenceKey } from 'schemas/intelligenceSchema';
 import { Brain, FileText } from 'lucide-react';
 import { formatPricing, formatWordCount } from '~/lib/intelligence-utils';
 import { IntelligenceRating } from './IntelligenceRating';
@@ -15,7 +15,7 @@ export function IntelligenceDetailsPanel({ hovered, selected }: IntelligenceDeta
 	const parsed = intelligenceKeys.safeParse(focusedValue);
 	const focused = parsed.success ? parsed.data : null;
 
-	const intelligence = INTELLIGENCES[resolveIntelligence(focused || hovered || selected)];
+	const intelligence = INTELLIGENCES[focused || hovered || selected];
 
 	if (!intelligence) {
 		return (

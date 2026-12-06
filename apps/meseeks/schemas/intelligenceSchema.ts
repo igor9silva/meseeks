@@ -40,13 +40,8 @@ const buildPricing = ({ input, output }: { input: number; output: number }) => {
 	};
 };
 
-const RETIRED_MERCURY = 'inception/mercury-2';
-
-export const DEFAULT_INTELLIGENCE: ActiveIntelligenceKey = 'deepseek/deepseek-v4-flash';
-
-export function resolveIntelligence(key: IntelligenceKey): ActiveIntelligenceKey {
-	return key === RETIRED_MERCURY ? DEFAULT_INTELLIGENCE : key;
-}
+export const DEFAULT_INTELLIGENCE: IntelligenceKey = 'deepseek/deepseek-v4-flash';
+export const MERCURY_2 = 'inception/mercury-2';
 
 // dynamically chooses the intelligence to use based on the available energy
 export const INTELLIGENCE_PROGRESSION = {
@@ -109,8 +104,8 @@ export const intelligenceKeys = z.enum([
 	'moonshot/kimi-2',
 	'moonshot/kimi-2.5',
 
-	// retained for stored task preferences and skill configs
-	RETIRED_MERCURY,
+	// retained for saved task and skill settings
+	MERCURY_2,
 
 	// Cerebras
 	'cerebras/qwen3-235b',
@@ -127,7 +122,7 @@ export const intelligenceKeys = z.enum([
 	'openrouter/GLM-4.5',
 ]);
 
-export const INTELLIGENCES: Record<ActiveIntelligenceKey, Intelligence> = {
+const selectableIntelligences: Record<Exclude<IntelligenceKey, typeof MERCURY_2>, Intelligence> = {
 	//
 
 	// ==============================
@@ -525,6 +520,14 @@ export const INTELLIGENCES: Record<ActiveIntelligenceKey, Intelligence> = {
 	},
 };
 
+export const INTELLIGENCE_OPTIONS = Object.values(selectableIntelligences);
+
+export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
+	...selectableIntelligences,
+	// saved Mercury settings display the model and prices they now use
+	[MERCURY_2]: { ...selectableIntelligences[DEFAULT_INTELLIGENCE], key: MERCURY_2 },
+};
+
 export const intelligenceSchema = z.object({
 	key: intelligenceKeys,
 	name: z.string(),
@@ -548,5 +551,4 @@ export const intelligenceSchema = z.object({
 });
 
 export type IntelligenceKey = z.infer<typeof intelligenceKeys>;
-export type ActiveIntelligenceKey = Exclude<IntelligenceKey, typeof RETIRED_MERCURY>;
 export type Intelligence = z.infer<typeof intelligenceSchema>;

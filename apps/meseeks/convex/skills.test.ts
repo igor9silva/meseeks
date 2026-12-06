@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { executeTool, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { tool } from 'ai';
 import { normalizeSkillSchema, zodToString } from 'lib/persistedSkillSchema';
-import { DEFAULT_INTELLIGENCE, INTELLIGENCES } from 'schemas/intelligenceSchema';
+import { DEFAULT_INTELLIGENCE, INTELLIGENCES, INTELLIGENCE_OPTIONS } from 'schemas/intelligenceSchema';
 import { decisionConfigSchema, newSkillSchema, skillSchema } from 'schemas/skill';
 import { taskSchema } from 'schemas/taskSchema';
 import { userSchema } from 'schemas/userSchema';
@@ -33,13 +33,13 @@ const testEnvironment = {
 	JWT_SESSION_DURATION_MS: '3600000',
 	JWT_SESSION_UPDATE_AGE_MS: '60000',
 	GROQ_API_KEY: 'test',
+	INCEPTION_API_KEY: 'test',
 	MISTRAL_API_KEY: 'test',
 	MOONSHOT_API_KEY: 'test',
 };
 const previousEnvironment = new Map(Object.keys(testEnvironment).map((key) => [key, process.env[key]]));
 Object.assign(process.env, testEnvironment);
 const { createSkill, findSkillByOwner, replaceProSkills, updateSkill } = await import('./skills.private');
-const { languageModelFrom } = await import('./magicRock.private');
 const { modelFrom } = await import('skills/createAITool');
 for (const [key, value] of previousEnvironment) {
 	if (value === undefined) delete process.env[key];
@@ -64,21 +64,18 @@ const skill = newSkillSchema.parse({
 });
 const original = '{"type":"object","properties":{"value":{"type":"string"}}}';
 
-test('stored Mercury selections resolve to a supported model while Mercury is absent from the catalog', () => {
+test('Mercury is hidden from the picker and saved settings use the default model', () => {
 	const mercury = 'inception/mercury-2';
-	const storedSkillModel = decisionConfigSchema.shape.model.parse(mercury);
-	const storedTaskModel = taskSchema.shape.preferredIntelligence.parse(mercury);
+	const savedSkillModel = decisionConfigSchema.shape.model.parse(mercury);
+	const savedTaskModel = taskSchema.shape.preferredIntelligence.parse(mercury);
 
-	expect(storedSkillModel).toBe(mercury);
-	expect(storedTaskModel).toBe(mercury);
-	expect(INTELLIGENCES).not.toHaveProperty(mercury);
-
-	const fixedModel = modelFrom(storedSkillModel, 'openai/gpt-4.1-mini');
-	const automaticModel = modelFrom('auto', storedTaskModel);
-	expect(fixedModel).toBe(DEFAULT_INTELLIGENCE);
-	expect(automaticModel).toBe(DEFAULT_INTELLIGENCE);
-	expect(languageModelFrom(automaticModel)).toMatchObject({ modelId: 'deepseek-v4-flash' });
-	expect(modelFrom('openai/gpt-4.1-mini', storedTaskModel)).toBe('openai/gpt-4.1-mini');
+	expect(savedSkillModel).toBe(mercury);
+	expect(savedTaskModel).toBe(mercury);
+	expect(INTELLIGENCE_OPTIONS.map(({ key }) => key)).not.toContain(mercury);
+	expect(INTELLIGENCES[mercury].pricing).toEqual(INTELLIGENCES[DEFAULT_INTELLIGENCE].pricing);
+	expect(modelFrom(savedSkillModel, 'openai/gpt-4.1-mini')).toBe(DEFAULT_INTELLIGENCE);
+	expect(modelFrom('auto', savedTaskModel)).toBe(DEFAULT_INTELLIGENCE);
+	expect(modelFrom('openai/gpt-4.1-mini', savedTaskModel)).toBe('openai/gpt-4.1-mini');
 });
 
 describe('stored skill schema writes', () => {

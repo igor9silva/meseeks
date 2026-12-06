@@ -9,13 +9,7 @@ import { asDollars } from 'lib/money';
 import { skillInputSchema } from './inputSchema';
 import { askMagicRock, type MagicRockContext } from 'convex/magicRock.private';
 import { env } from 'schemas/envSchema';
-import {
-	DEFAULT_INTELLIGENCE,
-	INTELLIGENCES,
-	resolveIntelligence,
-	type ActiveIntelligenceKey,
-	type IntelligenceKey,
-} from 'schemas/intelligenceSchema';
+import { DEFAULT_INTELLIGENCE, INTELLIGENCES, MERCURY_2, intelligenceKeys } from 'schemas/intelligenceSchema';
 import type { AITool, AIToolResult } from 'schemas/toolSchema';
 
 export function createAITool(
@@ -224,7 +218,7 @@ export function calculateProviderCost({
 	inputTokens,
 	outputTokens,
 }: {
-	model: ActiveIntelligenceKey;
+	model: z.infer<typeof intelligenceKeys>;
 	inputTokens: {
 		uncached: number;
 		cached?: number;
@@ -277,11 +271,12 @@ function computeHistoryLength(messages: Array<ModelMessage>) {
 }
 
 export function modelFrom(
-	skillModel: IntelligenceKey | 'auto', //
-	taskPreferredIntelligence?: IntelligenceKey,
-): ActiveIntelligenceKey {
-	const key = skillModel === 'auto' ? (taskPreferredIntelligence ?? DEFAULT_INTELLIGENCE) : skillModel;
-	return resolveIntelligence(key);
+	skillModel: z.infer<typeof intelligenceKeys> | 'auto', //
+	taskPreferredIntelligence?: z.infer<typeof intelligenceKeys>,
+): z.infer<typeof intelligenceKeys> {
+	//
+	const model = skillModel === 'auto' ? (taskPreferredIntelligence ?? DEFAULT_INTELLIGENCE) : skillModel;
+	return model === MERCURY_2 ? DEFAULT_INTELLIGENCE : model;
 }
 
 // Update existing action details with response data

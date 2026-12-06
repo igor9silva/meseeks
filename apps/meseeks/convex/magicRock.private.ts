@@ -15,7 +15,7 @@ import type { ActionCtx, MutationCtx } from './_generated/server';
 import { isRecord } from 'lib/guards';
 import { asDollars } from 'lib/money';
 import { env } from 'schemas/envSchema';
-import type { ActiveIntelligenceKey } from 'schemas/intelligenceSchema';
+import type { IntelligenceKey } from 'schemas/intelligenceSchema';
 import type { instructionVariableSchema, softSkillSchema } from 'schemas/skill';
 import type { AITool } from 'schemas/toolSchema';
 import { modelFrom } from 'skills/createAITool';
@@ -43,6 +43,12 @@ const moonshot = createOpenAICompatible({
 	name: 'moonshot',
 	apiKey: env.MOONSHOT_API_KEY,
 	baseURL: 'https://api.moonshot.ai/v1',
+});
+
+const inception = createOpenAICompatible({
+	name: 'inception',
+	apiKey: env.INCEPTION_API_KEY,
+	baseURL: 'https://api.inceptionlabs.ai/v1',
 });
 
 function estimateTokenCount(message: ModelMessage): number {
@@ -206,11 +212,11 @@ export async function askMagicRock(args: MagicRockContext) {
 }
 
 export function languageModelFrom(
-	intelligenceKey: ActiveIntelligenceKey, //
+	intelligenceKey: IntelligenceKey, //
 ) {
 	//
 	// TODO: move this into @intelligenceSchema.ts
-	const map: Record<ActiveIntelligenceKey, LanguageModel> = {
+	const map: Record<IntelligenceKey, LanguageModel> = {
 		//
 		// Anthropic
 		'anthropic/claude-4.5-opus': anthropic('claude-opus-4-5-20251101'),
@@ -260,6 +266,9 @@ export function languageModelFrom(
 		'moonshot/kimi-2': moonshot('kimi-k2-0905-preview'),
 		'moonshot/kimi-2.5': moonshot('kimi-k2.5'),
 		// 'moonshot/kimi-2': groq('moonshotai/kimi-k2-instruct'),
+
+		// Inception Labs
+		'inception/mercury-2': inception('mercury-2'),
 
 		// Cerebras
 		'cerebras/qwen3-235b': cerebras('qwen-3-235b-a22b'),

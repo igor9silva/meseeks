@@ -122,6 +122,7 @@ export const env = createEnv({
 			.prefault('20'),
 
 		GROQ_API_KEY: z.string().min(1).describe('Groq API key.'),
+		INCEPTION_API_KEY: z.string().min(1).describe('Inception Labs API key.'),
 		MISTRAL_API_KEY: z.string().min(1).describe('Mistral API key.'),
 		MOONSHOT_API_KEY: z.string().min(1).describe('Moonshot API key.'),
 
