@@ -60,14 +60,17 @@ export const startSubscription = action({
 
 		const productId = product === 'founder' ? env.POLAR_FOUNDER_PACK_ID : env.POLAR_SUBSCRIPTION_ID;
 
-		const checkout = await polar.checkouts.create({
-			allowDiscountCodes: false,
-			successUrl: `${env.SITE_URL}/polar/subscribed?checkout_id={CHECKOUT_ID}`,
-			customerName: currentUser.name,
-			customerExternalId: currentUser._id,
-			customerEmail: currentUser.email,
-			products: [productId],
-		});
+		const checkout = await polar.checkouts.create(
+			{
+				allowDiscountCodes: false,
+				successUrl: `${env.SITE_URL}/polar/subscribed?checkout_id={CHECKOUT_ID}`,
+				customerName: currentUser.name,
+				customerExternalId: currentUser._id,
+				customerEmail: currentUser.email,
+				products: [productId],
+			},
+			{ headers: { 'Polar-Version': '2026-10' } },
+		);
 
 		await ctx.runMutation(internal.subscriptions._add, {
 			owner: currentUser._id,

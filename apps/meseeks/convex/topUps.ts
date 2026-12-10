@@ -65,15 +65,18 @@ export const startTopUp = action({
 			accessToken: env.POLAR_ACCESS_TOKEN,
 		});
 
-		const checkout = await polar.checkouts.create({
-			amount: asNumber({ bigInt: amount }) * 100, // Polar requires USD cents ¢
-			allowDiscountCodes: false,
-			successUrl: `${env.SITE_URL}/polar/topped?checkout_id={CHECKOUT_ID}`,
-			customerName: currentUser.name,
-			customerExternalId: currentUser._id,
-			customerEmail: currentUser.email,
-			products: [env.POLAR_TOP_UP_ID],
-		});
+		const checkout = await polar.checkouts.create(
+			{
+				amount: asNumber({ bigInt: amount }) * 100, // Polar requires USD cents ¢
+				allowDiscountCodes: false,
+				successUrl: `${env.SITE_URL}/polar/topped?checkout_id={CHECKOUT_ID}`,
+				customerName: currentUser.name,
+				customerExternalId: currentUser._id,
+				customerEmail: currentUser.email,
+				products: [env.POLAR_TOP_UP_ID],
+			},
+			{ headers: { 'Polar-Version': '2026-10' } },
+		);
 
 		const topUpId = await ctx.runMutation(internal.topUps._add, {
 			author: currentUser._id,
