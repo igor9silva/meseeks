@@ -15,7 +15,7 @@ import type { ActionCtx, MutationCtx } from './_generated/server';
 import { isRecord } from 'lib/guards';
 import { asDollars } from 'lib/money';
 import { env } from 'schemas/envSchema';
-import type { IntelligenceKey } from 'schemas/intelligenceSchema';
+import { isOpenAIResponseKey, type IntelligenceKey } from 'schemas/intelligenceSchema';
 import type { instructionVariableSchema, softSkillSchema } from 'schemas/skill';
 import type { AITool } from 'schemas/toolSchema';
 import { modelFrom } from 'skills/createAITool';
@@ -96,8 +96,7 @@ export async function prepareContext(
 	const isOpenAI = intelligenceKey.startsWith('openai/');
 	const isGoogle = intelligenceKey.startsWith('google/');
 	const isXai = intelligenceKey.startsWith('xai/');
-	const isGPT5 = intelligenceKey.includes('gpt-5');
-	const isGPT5_4 = intelligenceKey.includes('gpt-5.4');
+	const isOpenAIReasoning = isOpenAIResponseKey(intelligenceKey);
 	const isMoonshot = intelligenceKey.startsWith('moonshot/');
 	const isDeepSeek = intelligenceKey.startsWith('deepseek/');
 
@@ -105,8 +104,7 @@ export async function prepareContext(
 	const temperature = (() => {
 		//
 		// those models dont support custom temperatures
-		if (isGPT5_4) return undefined;
-		if (isGPT5) return 1;
+		if (isOpenAIReasoning) return undefined;
 		if (isMoonshot) return 0.6;
 
 		return skill.config.temperature;
@@ -114,8 +112,8 @@ export async function prepareContext(
 
 	// build provider options based on the model provider
 	const providerOptions = {
-		// OpenAI: disable parallel tool calls
-		...(isOpenAI && { openai: { parallelToolCalls: false } }),
+		// the installed sdk only detects reasoning models through gpt-5
+		...(isOpenAI && { openai: { parallelToolCalls: false, forceReasoning: isOpenAIReasoning } }),
 		// Google: set safety settings to allow all content
 		...(isGoogle && {
 			google: {
@@ -153,7 +151,7 @@ export async function prepareContext(
 		maxRetries: skill.config.maxRetries ?? undefined,
 		seed: skill.config.seed ?? undefined,
 		topK: skill.config.topK ?? undefined,
-		topP: skill.config.topP ?? undefined,
+		topP: isOpenAIReasoning ? undefined : skill.config.topP,
 		stopSequences: skill.config.stopSequences ?? undefined,
 		toolChoice: 'required',
 		timeout: { totalMs: ACTION_TIMEOUT_MS },
@@ -215,8 +213,12 @@ export function languageModelFrom(
 	intelligenceKey: IntelligenceKey, //
 ) {
 	//
+	if (isOpenAIResponseKey(intelligenceKey)) {
+		return openai.responses(modelFrom(intelligenceKey).slice('openai/'.length));
+	}
+
 	// TODO: move this into @intelligenceSchema.ts
-	const map: Record<IntelligenceKey, LanguageModel> = {
+	const map: Record<typeof intelligenceKey, LanguageModel> = {
 		//
 		// Anthropic
 		'anthropic/claude-4.5-opus': anthropic('claude-opus-4-5-20251101'),
@@ -229,14 +231,6 @@ export function languageModelFrom(
 		'anthropic/claude-3.5-haiku': anthropic('claude-3-5-haiku-latest'),
 
 		// OpenAI
-		'openai/gpt-5.5': openai('gpt-5.5'),
-		'openai/gpt-5.4': openai('gpt-5.4'),
-		'openai/gpt-5': openai('gpt-5'),
-		'openai/gpt-5-mini': openai('gpt-5-mini'),
-		'openai/gpt-5-nano': openai('gpt-5-nano'),
-		'openai/gpt-4.1': openai('gpt-4.1'),
-		'openai/gpt-4.1-mini': openai('gpt-4.1-mini'),
-		'openai/gpt-4.1-nano': openai('gpt-4.1-nano'),
 		'openai/gpt-oss-120b': openrouter('openai/gpt-oss-120b'),
 		'openai/gpt-oss-20b': openrouter('openai/gpt-oss-20b'),
 

@@ -40,7 +40,8 @@ const testEnvironment = {
 const previousEnvironment = new Map(Object.keys(testEnvironment).map((key) => [key, process.env[key]]));
 Object.assign(process.env, testEnvironment);
 const { createSkill, findSkillByOwner, replaceProSkills, updateSkill } = await import('./skills.private');
-const { modelFrom } = await import('skills/createAITool');
+const { languageModelFrom } = await import('./magicRock.private');
+const { calculateProviderCost, modelFrom } = await import('skills/createAITool');
 for (const [key, value] of previousEnvironment) {
 	if (value === undefined) delete process.env[key];
 	else process.env[key] = value;
@@ -64,20 +65,52 @@ const skill = newSkillSchema.parse({
 });
 const original = '{"type":"object","properties":{"value":{"type":"string"}}}';
 
-test('Mercury is hidden from the picker and saved settings use its catalog replacement', () => {
-	const mercury = 'inception/mercury-2';
-	const replacement = 'deepseek/deepseek-v4-flash';
-	const savedSkillModel = decisionConfigSchema.shape.model.parse(mercury);
-	const savedTaskModel = taskSchema.shape.preferredIntelligence.parse(mercury);
+const retirements = [
+	['inception/mercury-2', 'deepseek/deepseek-v4-flash'],
+	['openai/gpt-4.1', 'openai/gpt-6-luna'],
+	['openai/gpt-4.1-mini', 'openai/gpt-6-luna'],
+	['openai/gpt-4.1-nano', 'openai/gpt-5.6-luna'],
+	['openai/gpt-5', 'openai/gpt-6.2-sol'],
+	['openai/gpt-5-mini', 'openai/gpt-6.1-terra'],
+	['openai/gpt-5-nano', 'openai/gpt-6-luna'],
+] as const;
 
-	expect(savedSkillModel).toBe(mercury);
-	expect(savedTaskModel).toBe(mercury);
-	expect(INTELLIGENCE_OPTIONS.map(({ key }) => key)).not.toContain(mercury);
-	expect(INTELLIGENCES[mercury].replacedBy).toBe(replacement);
-	expect(INTELLIGENCES[mercury].pricing).toEqual(INTELLIGENCES[replacement].pricing);
-	expect(modelFrom(savedSkillModel, 'openai/gpt-4.1-mini')).toBe(replacement);
-	expect(modelFrom('auto', savedTaskModel)).toBe(replacement);
-	expect(modelFrom('openai/gpt-4.1-mini', savedTaskModel)).toBe('openai/gpt-4.1-mini');
+for (const [retired, replacement] of retirements) {
+	test(`saved skills and tasks keep ${retired} but use ${replacement}`, () => {
+		const savedSkillModel = decisionConfigSchema.shape.model.parse(retired);
+		const savedTaskModel = taskSchema.shape.preferredIntelligence.parse(retired);
+		const options = INTELLIGENCE_OPTIONS.map(({ key }) => key);
+
+		expect(savedSkillModel).toBe(retired);
+		expect(savedTaskModel).toBe(retired);
+		expect(options).not.toContain(retired);
+		expect(options).toContain(replacement);
+		expect(INTELLIGENCES[retired]).toEqual({
+			...INTELLIGENCES[replacement],
+			key: retired,
+			replacedBy: replacement,
+		});
+		expect(modelFrom(savedSkillModel, 'openai/gpt-5.4')).toBe(replacement);
+		expect(modelFrom('auto', savedTaskModel)).toBe(replacement);
+		expect(modelFrom('openai/gpt-5.4', savedTaskModel)).toBe('openai/gpt-5.4');
+		if (retired.startsWith('openai/')) {
+			expect(languageModelFrom(retired)).toMatchObject({
+				provider: 'openai.responses',
+				modelId: replacement.split('/')[1],
+			});
+		}
+	});
+}
+
+test('GPT-6 Luna pricing switches for the full request above 272k input tokens', () => {
+	const cost = (uncached: number) =>
+		calculateProviderCost({
+			model: modelFrom('auto', 'openai/gpt-4.1-mini'),
+			inputTokens: { uncached },
+			outputTokens: { uncached: 10 },
+		});
+	expect(cost(272_000)).toBe(272_000n * 1000n + 10n * 5000n);
+	expect(cost(272_001)).toBe(272_001n * 2000n + 10n * 7500n);
 });
 
 describe('stored skill schema writes', () => {
