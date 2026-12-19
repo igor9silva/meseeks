@@ -237,7 +237,10 @@ export function calculateProviderCost({
 
 	const inputCost = BigInt(inputTokens.uncached) * pricing.inputPerToken;
 	const outputCost = BigInt(outputTokens.uncached) * pricing.outputPerToken;
-	const totalProviderCost = inputCost + outputCost;
+	// long-context rates apply to the entire request once input exceeds the threshold
+	const longContext =
+		pricing.longContextThreshold !== undefined && inputTokens.uncached > pricing.longContextThreshold;
+	const totalProviderCost = longContext ? inputCost * 2n + (outputCost * 3n) / 2n : inputCost + outputCost;
 
 	console.debug('Decision provider cost', asDollars({ bigInt: totalProviderCost, precision: 6 }));
 	console.debug('Action cost', asDollars({ bigInt: env.ACTION_COST_USD, precision: 6 }));

@@ -48,9 +48,8 @@ const IntelligenceCombobox = forwardRef<HTMLButtonElement, IntelligenceSelectorP
 			setSelected(value ?? DEFAULT_INTELLIGENCE);
 		}, [value]);
 
-		const selectedOption = Object.values(intelligences).find(
-			(intelligence) => intelligence.key === selected, //
-		);
+		const selectedOption = intelligences[selected];
+		const activeKey = selectedOption?.replacedBy ?? selected;
 
 		const handleSelect = useCallback(
 			(key: string) => {
@@ -115,11 +114,11 @@ const IntelligenceCombobox = forwardRef<HTMLButtonElement, IntelligenceSelectorP
 							<IntelligenceList
 								listId={listId}
 								options={INTELLIGENCE_OPTIONS}
-								selected={selected}
+								selected={activeKey}
 								onSelect={handleSelect}
 								onHover={handleHover}
 							/>
-							<IntelligenceDetailsPanel hovered={hovered} selected={selected} />
+							<IntelligenceDetailsPanel hovered={hovered} selected={activeKey} />
 						</div>
 					</Command>
 				</PopoverContent>

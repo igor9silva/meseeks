@@ -49,6 +49,26 @@ export const INTELLIGENCE_PROGRESSION = {
 	'anthropic/claude-4.5-opus': Number.POSITIVE_INFINITY,
 } as const;
 
+const openAIResponseKeys = z.enum([
+	'openai/gpt-6.2-sol',
+	'openai/gpt-6.1-terra',
+	'openai/gpt-6-luna',
+	'openai/gpt-5.6-luna',
+	'openai/gpt-5.5',
+	'openai/gpt-5.4',
+	// retained for saved task and skill settings
+	'openai/gpt-5',
+	'openai/gpt-5-mini',
+	'openai/gpt-5-nano',
+	'openai/gpt-4.1',
+	'openai/gpt-4.1-mini',
+	'openai/gpt-4.1-nano',
+]);
+
+export function isOpenAIResponseKey(key: IntelligenceKey): key is z.infer<typeof openAIResponseKeys> {
+	return openAIResponseKeys.safeParse(key).success;
+}
+
 export const intelligenceKeys = z.enum([
 	//
 	// Anthropic
@@ -66,14 +86,7 @@ export const intelligenceKeys = z.enum([
 	// 'openai/gpt-5.1-chat',
 	// 'openai/gpt-5.1-codex',
 	// 'openai/gpt-5.1-codex-mini',
-	'openai/gpt-5.5',
-	'openai/gpt-5.4',
-	'openai/gpt-5',
-	'openai/gpt-5-mini',
-	'openai/gpt-5-nano',
-	'openai/gpt-4.1',
-	'openai/gpt-4.1-mini',
-	'openai/gpt-4.1-nano',
+	...openAIResponseKeys.options,
 	'openai/gpt-oss-120b',
 	'openai/gpt-oss-20b',
 
@@ -120,6 +133,29 @@ export const intelligenceKeys = z.enum([
 	'openrouter/GLM-4.5-Air',
 	'openrouter/GLM-4.5',
 ]);
+
+// https://developers.openai.com/api/docs/deprecations/
+function openAIReasoningModel<Key extends z.infer<typeof openAIResponseKeys>>(
+	key: Key,
+	name: string,
+	input: number,
+	output: number,
+	intelligenceLevel: number,
+): Intelligence & { key: Key } {
+	return {
+		key,
+		name,
+		provider: 'OpenAI',
+		pricing: { ...buildPricing({ input, output }), longContextThreshold: 272_000 },
+		context: buildContext(1_050_000),
+		intelligenceLevel,
+	};
+}
+
+const gpt62Sol = openAIReasoningModel('openai/gpt-6.2-sol', 'GPT-6.2 Sol', 2, 10, 9);
+const gpt61Terra = openAIReasoningModel('openai/gpt-6.1-terra', 'GPT-6.1 Terra', 1, 5, 8);
+const gpt6Luna = openAIReasoningModel('openai/gpt-6-luna', 'GPT-6 Luna', 0.1, 0.5, 7);
+const gpt56Luna = openAIReasoningModel('openai/gpt-5.6-luna', 'GPT-5.6 Luna', 0.2, 1.2, 6);
 
 const deepSeekV4Flash = {
 	key: 'deepseek/deepseek-v4-flash',
@@ -209,6 +245,10 @@ export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
 	// ==============================
 	//             OpenAI
 	// ==============================
+	[gpt62Sol.key]: gpt62Sol,
+	[gpt61Terra.key]: gpt61Terra,
+	[gpt6Luna.key]: gpt6Luna,
+	[gpt56Luna.key]: gpt56Luna,
 	'openai/gpt-5.5': {
 		key: 'openai/gpt-5.5',
 		name: 'GPT-5.5',
@@ -227,55 +267,12 @@ export const INTELLIGENCES: Record<IntelligenceKey, Intelligence> = {
 		context: buildContext(250_000),
 		intelligenceLevel: 7,
 	},
-	'openai/gpt-5': {
-		key: 'openai/gpt-5',
-		name: 'GPT-5',
-		description: 'Testing',
-		provider: 'OpenAI',
-		pricing: buildPricing({ input: 1.25, output: 10 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 4,
-	},
-	'openai/gpt-5-mini': {
-		key: 'openai/gpt-5-mini',
-		name: 'GPT-5 Mini',
-		provider: 'OpenAI',
-		pricing: buildPricing({ input: 0.25, output: 2 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 7,
-	},
-	'openai/gpt-5-nano': {
-		key: 'openai/gpt-5-nano',
-		name: 'GPT-5 Nano',
-		provider: 'OpenAI',
-		pricing: buildPricing({ input: 0.05, output: 0.4 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 5,
-	},
-	'openai/gpt-4.1': {
-		key: 'openai/gpt-4.1',
-		name: 'GPT-4.1',
-		provider: 'OpenAI',
-		pricing: buildPricing({ input: 2.0, output: 8.0 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 8,
-	},
-	'openai/gpt-4.1-mini': {
-		key: 'openai/gpt-4.1-mini',
-		name: 'GPT-4.1 Mini',
-		provider: 'OpenAI',
-		pricing: buildPricing({ input: 0.4, output: 1.6 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 6,
-	},
-	'openai/gpt-4.1-nano': {
-		key: 'openai/gpt-4.1-nano',
-		name: 'GPT-4.1 Nano',
-		provider: 'OpenAI',
-		pricing: buildPricing({ input: 0.1, output: 0.4 }),
-		context: buildContext(128_000),
-		intelligenceLevel: 4,
-	},
+	'openai/gpt-5': { ...gpt62Sol, key: 'openai/gpt-5', replacedBy: gpt62Sol.key },
+	'openai/gpt-5-mini': { ...gpt61Terra, key: 'openai/gpt-5-mini', replacedBy: gpt61Terra.key },
+	'openai/gpt-5-nano': { ...gpt6Luna, key: 'openai/gpt-5-nano', replacedBy: gpt6Luna.key },
+	'openai/gpt-4.1': { ...gpt6Luna, key: 'openai/gpt-4.1', replacedBy: gpt6Luna.key },
+	'openai/gpt-4.1-mini': { ...gpt6Luna, key: 'openai/gpt-4.1-mini', replacedBy: gpt6Luna.key },
+	'openai/gpt-4.1-nano': { ...gpt56Luna, key: 'openai/gpt-4.1-nano', replacedBy: gpt56Luna.key },
 	'openai/gpt-oss-120b': {
 		key: 'openai/gpt-oss-120b',
 		name: 'GPT OSS 120B',
@@ -539,6 +536,7 @@ export const intelligenceSchema = z.object({
 	description: z.string().optional(),
 	provider: z.string(), // TODO: enforce that this is a valid provider
 	pricing: z.object({
+		longContextThreshold: z.number().optional(),
 		inputPerToken: z.bigint(),
 		inputPerMillionToken: z.bigint(),
 		outputPerToken: z.bigint(),
