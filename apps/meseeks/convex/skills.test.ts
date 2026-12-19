@@ -1,3 +1,4 @@
+import { testEnvironment } from '../scripts/test-environment';
 import { describe, expect, test } from 'bun:test';
 import { convexTest } from 'convex-test';
 import { z } from 'zod';
@@ -12,31 +13,6 @@ import { skillInputSchema } from 'skills/inputSchema';
 import schema from './schema';
 
 // these mutations do no network i/o, but their transitive imports initialize the app's env schema.
-const testEnvironment = {
-	SITE_URL: 'https://example.test',
-	ENV_TYPE: 'development',
-	NODE_ENV: 'development',
-	BETTER_AUTH_SECRET: 'test-only-secret-with-at-least-32-characters',
-	POLAR_ACCESS_TOKEN: 'test',
-	POLAR_WEBHOOK_SECRET: 'test',
-	POLAR_SUBSCRIPTION_ID: 'test',
-	POLAR_FOUNDER_PACK_ID: 'test',
-	POLAR_TOP_UP_ID: 'test',
-	PAYMENT_ETH_ADDRESS_BASE_CHAIN: 'test',
-	ACTION_COST_USD: '0',
-	CHAR_PER_TOKEN: '4',
-	COST_PREDICTION_MARGIN: '50',
-	AUTH_GOOGLE_ID: 'test',
-	AUTH_GOOGLE_SECRET: 'test',
-	ALLOWED_DOMAINS: 'example.test',
-	ALLOWED_EMAILS: 'test@example.test',
-	JWT_SESSION_DURATION_MS: '3600000',
-	JWT_SESSION_UPDATE_AGE_MS: '60000',
-	GROQ_API_KEY: 'test',
-	INCEPTION_API_KEY: 'test',
-	MISTRAL_API_KEY: 'test',
-	MOONSHOT_API_KEY: 'test',
-};
 const previousEnvironment = new Map(Object.keys(testEnvironment).map((key) => [key, process.env[key]]));
 Object.assign(process.env, testEnvironment);
 const { createSkill, findSkillByOwner, replaceProSkills, updateSkill } = await import('./skills.private');
