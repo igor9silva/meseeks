@@ -14,7 +14,7 @@ import { Route as TopUpRouteImport } from './routes/top-up'
 import { Route as SubscribeRouteImport } from './routes/subscribe'
 import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as SchedulesRouteImport } from './routes/schedules'
-import { Route as PainelRouteImport } from './routes/painel'
+import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as BalanceRouteImport } from './routes/balance'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as PolarRouteRouteImport } from './routes/polar/route'
@@ -54,9 +54,9 @@ const SchedulesRoute = SchedulesRouteImport.update({
   path: '/schedules',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PainelRoute = PainelRouteImport.update({
-  id: '/painel',
-  path: '/painel',
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BalanceRoute = BalanceRouteImport.update({
@@ -129,7 +129,7 @@ export interface FileRoutesByFullPath {
   '/polar': typeof PolarRouteRouteWithChildren
   '/$': typeof SplatRoute
   '/balance': typeof BalanceRoute
-  '/painel': typeof PainelRoute
+  '/dashboard': typeof DashboardRoute
   '/schedules': typeof SchedulesRoute
   '/skills': typeof SkillsRoute
   '/subscribe': typeof SubscribeRoute
@@ -150,7 +150,7 @@ export interface FileRoutesByTo {
   '/polar': typeof PolarRouteRouteWithChildren
   '/$': typeof SplatRoute
   '/balance': typeof BalanceRoute
-  '/painel': typeof PainelRoute
+  '/dashboard': typeof DashboardRoute
   '/schedules': typeof SchedulesRoute
   '/skills': typeof SkillsRoute
   '/subscribe': typeof SubscribeRoute
@@ -172,7 +172,7 @@ export interface FileRoutesById {
   '/polar': typeof PolarRouteRouteWithChildren
   '/$': typeof SplatRoute
   '/balance': typeof BalanceRoute
-  '/painel': typeof PainelRoute
+  '/dashboard': typeof DashboardRoute
   '/schedules': typeof SchedulesRoute
   '/skills': typeof SkillsRoute
   '/subscribe': typeof SubscribeRoute
@@ -195,7 +195,7 @@ export interface FileRouteTypes {
     | '/polar'
     | '/$'
     | '/balance'
-    | '/painel'
+    | '/dashboard'
     | '/schedules'
     | '/skills'
     | '/subscribe'
@@ -216,7 +216,7 @@ export interface FileRouteTypes {
     | '/polar'
     | '/$'
     | '/balance'
-    | '/painel'
+    | '/dashboard'
     | '/schedules'
     | '/skills'
     | '/subscribe'
@@ -237,7 +237,7 @@ export interface FileRouteTypes {
     | '/polar'
     | '/$'
     | '/balance'
-    | '/painel'
+    | '/dashboard'
     | '/schedules'
     | '/skills'
     | '/subscribe'
@@ -259,7 +259,7 @@ export interface RootRouteChildren {
   PolarRouteRoute: typeof PolarRouteRouteWithChildren
   SplatRoute: typeof SplatRoute
   BalanceRoute: typeof BalanceRoute
-  PainelRoute: typeof PainelRoute
+  DashboardRoute: typeof DashboardRoute
   SchedulesRoute: typeof SchedulesRoute
   SkillsRoute: typeof SkillsRoute
   SubscribeRoute: typeof SubscribeRoute
@@ -312,11 +312,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SchedulesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/painel': {
-      id: '/painel'
-      path: '/painel'
-      fullPath: '/painel'
-      preLoaderRoute: typeof PainelRouteImport
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/balance': {
@@ -431,7 +431,7 @@ const rootRouteChildren: RootRouteChildren = {
   PolarRouteRoute: PolarRouteRouteWithChildren,
   SplatRoute: SplatRoute,
   BalanceRoute: BalanceRoute,
-  PainelRoute: PainelRoute,
+  DashboardRoute: DashboardRoute,
   SchedulesRoute: SchedulesRoute,
   SkillsRoute: SkillsRoute,
   SubscribeRoute: SubscribeRoute,

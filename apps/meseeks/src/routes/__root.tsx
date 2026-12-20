@@ -154,10 +154,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 function Main({ children }: { children: React.ReactNode }) {
 	//
 	const user = useCurrentUser();
-	const { pathname } = useLocation();
 
 	if (!user.isReady) return <RotatingLoadingMessage />;
-	if (pathname === '/painel') return <>{children}</>;
 
 	return (
 		<FeedbackDialogProvider>

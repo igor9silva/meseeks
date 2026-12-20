@@ -1,3 +1,4 @@
+import { Button } from '@reactor/ui/button';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
@@ -32,7 +33,7 @@ export function SavedCard({ row }: { row: Review }) {
 			if (queue.current.next || queue.current.sending) localStorage.setItem(key, JSON.stringify(queue.current));
 			else localStorage.removeItem(key);
 		} catch {
-			setError('Armazenamento local indisponível. Mantenha a página aberta.');
+			setError('Local storage is unavailable. Keep this page open.');
 		}
 	}, [key]);
 	const flush = useCallback(async () => {
@@ -55,7 +56,7 @@ export function SavedCard({ row }: { row: Review }) {
 			setDraft(undefined);
 			setError('');
 		} catch {
-			setError('Resposta não salva. Confira a versão atual antes de tentar novamente.');
+			setError('Could not save your response. Check the current version before retrying.');
 		} finally {
 			busy.current = false;
 		}
@@ -96,23 +97,24 @@ export function SavedCard({ row }: { row: Review }) {
 				stage={row.stage}
 				save={error ? undefined : save}
 				header={
-					<button className="flat" aria-expanded={history} onClick={() => show(!history)}>
-						v{row.version} · Histórico
-					</button>
+					<Button variant="ghost" size="sm" aria-expanded={history} onClick={() => show(!history)}>
+						v{row.version} · History
+					</Button>
 				}
 				status={
 					error ? (
-						<div role="alert" className="error">
+						<div role="alert" className="space-y-2 text-sm text-destructive">
 							{error}
 							<p>
-								Atual · {row.title} · {row.body}
+								Current · {row.title} · {row.body}
 							</p>
-							<div className="actions">
-								<button className="secondary" onClick={() => void flush()}>
-									Tentar novamente
-								</button>
-								<button
-									className="flat"
+							<div className="flex flex-wrap gap-2">
+								<Button variant="outline" onClick={() => void flush()}>
+									Retry
+								</Button>
+								<Button
+									variant="ghost"
+									size="sm"
 									disabled={busy.current}
 									onClick={() => {
 										queue.current = {};
@@ -121,18 +123,18 @@ export function SavedCard({ row }: { row: Review }) {
 										setError('');
 									}}
 								>
-									Descartar rascunho
-								</button>
+									Discard draft
+								</Button>
 							</div>
 						</div>
 					) : draft ? (
-						<small role="status">Salvando…</small>
+						<small role="status">Saving…</small>
 					) : undefined
 				}
 			/>
 			{history && (
-				<div className="past">
-					{rows?.length === 1 && <small>Sem versões anteriores.</small>}
+				<div className="mt-3 space-y-3 border-l-2 pl-3">
+					{rows?.length === 1 && <small>No previous versions.</small>}
 					{rows
 						?.filter((r) => r._id !== row._id)
 						.map((r) => (
@@ -141,7 +143,7 @@ export function SavedCard({ row }: { row: Review }) {
 								kind={r.kind}
 								answer={r}
 								stage={r.stage}
-								header={<small>Versão {r.version}</small>}
+								header={<small>Version {r.version}</small>}
 							/>
 						))}
 				</div>

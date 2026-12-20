@@ -1,11 +1,21 @@
 import { v, ConvexError } from 'convex/values';
-import { change, decision, examples, kind, review, type Answer, type Kind, type Review } from 'schemas/mobile';
+import {
+	change,
+	decision,
+	exampleChanges,
+	examples,
+	kind,
+	review,
+	type Answer,
+	type Kind,
+	type Review,
+} from 'schemas/mobile';
 import type { Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, mutation, query, type QueryCtx, type MutationCtx } from './_generated/server';
 import { getCurrentUser } from './users.private';
 
 function preview() {
-	if (process.env.ENV_TYPE !== 'preview') throw new ConvexError('Disponível apenas no Preview.');
+	if (process.env.ENV_TYPE !== 'preview') throw new ConvexError('Only available in Preview.');
 }
 async function ownerId(ctx: QueryCtx) {
 	preview();
@@ -30,16 +40,15 @@ function marker(ctx: QueryCtx, owner: Id<'users'>) {
 		.withIndex('by_owner', (q) => q.eq('owner', owner))
 		.unique();
 }
-const stale = () => new ConvexError('A proposta mudou. Confira a versão atual antes de responder.');
+const stale = () => new ConvexError('The proposal changed. Review the current version before responding.');
 const open = { decision: 'open', comment: '' } as const;
-const summary = { open: 'Para decidir', comment: 'Comentário salvo', ok: 'OK salvo' };
+const summary = { open: 'Decision needed', comment: 'Comment saved', ok: 'OK saved' };
 function validateAnswer(answer: Answer) {
 	if (answer.title.length > 180 || answer.body.length > 4000 || answer.comment.length > 2000)
-		throw new ConvexError('Texto muito longo.');
+		throw new ConvexError('Text is too long.');
 	if (answer.decision === 'ok' && (!answer.body.trim() || !answer.title.trim()))
-		throw new ConvexError('Preencha a proposta.');
-	if ((answer.decision === 'comment') !== Boolean(answer.comment.trim()))
-		throw new ConvexError('Comentário inválido.');
+		throw new ConvexError('Complete the proposal.');
+	if ((answer.decision === 'comment') !== Boolean(answer.comment.trim())) throw new ConvexError('Invalid comment.');
 }
 async function append(
 	ctx: MutationCtx,
@@ -62,7 +71,7 @@ async function append(
 	});
 	await ctx.db.insert('mobileEvents', {
 		owner,
-		text: `${answer.title || 'Sem título'} · v${version} · ${summary[answer.decision]}`,
+		text: `${answer.title || 'Untitled'} · v${version} · ${summary[answer.decision]}`,
 	});
 	return id;
 }
@@ -118,10 +127,10 @@ export const loadExamples = mutation({
 			await append(ctx, owner, k, null, { ...examples[k], ...open }, 'chief');
 		await ctx.db.insert('mobileEvents', {
 			owner,
-			text: 'O prazo da capa mudou e uma tarefa foi criada.',
+			text: exampleChanges['task-changes'],
 			card: 'task-changes',
 		});
-		await ctx.db.insert('mobileEvents', { owner, text: 'A escolha do papel passou para 11:30.', card: 'calendar' });
+		await ctx.db.insert('mobileEvents', { owner, text: exampleChanges.calendar, card: 'calendar' });
 		return null;
 	},
 });
@@ -193,10 +202,10 @@ export const inbox = internalQuery({
 	},
 });
 const next = {
-	received: { from: ['waiting'], label: 'Recebido pelo Chief of Staff' },
-	running: { from: ['received', 'failed'], label: 'Em execução' },
-	failed: { from: ['running'], label: 'Falha simulada' },
-	done: { from: ['running'], label: 'Simulação concluída' },
+	received: { from: ['waiting'], label: 'Received by the Chief of Staff' },
+	running: { from: ['received', 'failed'], label: 'In progress' },
+	failed: { from: ['running'], label: 'Simulated failure' },
+	done: { from: ['running'], label: 'Simulation complete' },
 };
 export const advance = internalMutation({
 	args: {

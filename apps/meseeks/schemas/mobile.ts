@@ -32,11 +32,16 @@ export type Kind = Infer<typeof kind>;
 export type Answer = Pick<Review, 'title' | 'body' | 'decision' | 'comment'>;
 export const examples = {
 	'thread-proposal': {
-		title: 'Buscar por etiqueta',
-		body: 'Inclua as etiquetas na busca de tarefas. Ao pesquisar “capa”, mostre também as tarefas com essa etiqueta, sem repetir resultados.',
+		title: 'Search by tag',
+		body: 'Include tags in task search. When someone searches for “cover”, include tasks tagged “cover” without duplicating results.',
 	},
 	'email-review': {
-		title: 'Prova de cor do catálogo',
-		body: 'Responder que vamos revisar a capa até sexta e pedir uma reserva para segunda.',
+		title: 'Catalog color proof',
+		body: 'Reply that we’ll review the cover by Friday and ask to reserve a printing slot for Monday.',
 	},
+};
+
+export const exampleChanges = {
+	'task-changes': 'The cover deadline changed and a new task was added.',
+	'calendar': 'Paper selection moved to 11:30.',
 };
