@@ -1,4 +1,4 @@
-import { eventFields, reviewFields } from 'schemas/mobile';
+import { eventFields, recipientFields, reviewFields } from 'schemas/mobile';
 import { v } from 'convex/values';
 import { zodToConvex } from 'convex-helpers/server/zod4';
 import { defineSchema, defineTable } from 'convex/server';
@@ -17,9 +17,9 @@ import { userPreferencesSchema, userRequestSchema, userSchema } from 'schemas/us
 
 // oxfmt-ignore
 export default defineSchema({
-	mobileReviews: defineTable(reviewFields).index('by_owner_kind', ['owner', 'kind']),
-	mobileEvents: defineTable(eventFields).index('by_owner', ['owner']),
-	mobileMarkers: defineTable({ owner: v.id('users'), through: v.number() }).index('by_owner', ['owner']),
+	mobileReviews: defineTable(reviewFields).index('by_recipient_kind', ['owner', 'privateSubject', 'kind']),
+	mobileEvents: defineTable(eventFields).index('by_recipient', ['owner', 'privateSubject']),
+	mobileMarkers: defineTable({ ...recipientFields, through: v.number() }).index('by_recipient', ['owner', 'privateSubject']),
 
 
 	users: defineTable(

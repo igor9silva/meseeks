@@ -159,7 +159,7 @@ export function InfoCard({
 type CardProps = {
 	kind: Kind;
 	answer: Answer;
-	data?: Record<string, string>;
+	data?: Record<string, string> | null;
 	old?: boolean;
 	save?: (next: Answer, immediate?: boolean) => void;
 	stage?: Review['stage'];
@@ -186,16 +186,16 @@ export function ReviewCard({
 		<Card role="article" data-kind={kind} className="w-full min-w-0">
 			<CardHeader className="space-y-1 p-4 pb-2">
 				<div className="flex items-center justify-between gap-2">
-					{thread && !old ? (
+					{thread && data && !old ? (
 						<CardTitle className="leading-snug">
 							{data.model} · {data.project}
 						</CardTitle>
 					) : (
-						<CardDescription>{thread ? 'New conversation' : data.sender}</CardDescription>
+						<CardDescription>{thread ? 'New conversation' : (data?.sender ?? 'Email')}</CardDescription>
 					)}
 					{header}
 				</div>
-				{thread && (
+				{thread && data && (
 					<CardDescription>
 						{old ? data.project + ' · ' + data.model + ' · New worktree' : data.setup}
 					</CardDescription>
@@ -226,10 +226,12 @@ export function ReviewCard({
 					</>
 				) : (
 					<>
-						<blockquote className="whitespace-pre-wrap border-l-2 pl-3 text-sm text-muted-foreground">
-							{data.excerpt}
-						</blockquote>
-						{!old && data.article && (
+						{data?.excerpt && (
+							<blockquote className="whitespace-pre-wrap border-l-2 pl-3 text-sm text-muted-foreground">
+								{data.excerpt}
+							</blockquote>
+						)}
+						{!old && data?.article && (
 							<Dialog>
 								<DialogTrigger asChild>
 									<Button

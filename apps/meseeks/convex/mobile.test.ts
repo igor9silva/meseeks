@@ -2,12 +2,31 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { convexTest } from 'convex-test';
 import { userSchema } from 'schemas/userSchema';
 import { testEnvironment } from '../scripts/test-environment';
-import { api, internal } from './_generated/api';
+import { api, internal, components } from './_generated/api';
 import schema from './schema';
+import authSchema from './betterAuth/schema';
 
-const previous = new Map(Object.keys(testEnvironment).map((k) => [k, process.env[k]]));
+const simulationCloud = 'https://simulation.example.invalid';
+const privateCloud = 'https://private.example.invalid';
+const previous = new Map(
+	[
+		...Object.keys(testEnvironment),
+		'CONVEX_CLOUD_URL',
+		'MOBILE_SIMULATION_CLOUD',
+		'MOBILE_PRIVATE_CLOUD',
+		'MOBILE_PRIVATE_OWNER',
+		'MOBILE_PRIVATE_SUBJECT',
+	].map((k) => [k, process.env[k]]),
+);
 beforeEach(() => {
-	Object.assign(process.env, testEnvironment, { ENV_TYPE: 'preview' });
+	Object.assign(process.env, testEnvironment, {
+		ENV_TYPE: 'preview',
+		CONVEX_CLOUD_URL: simulationCloud,
+		MOBILE_SIMULATION_CLOUD: simulationCloud,
+	});
+	delete process.env.MOBILE_PRIVATE_CLOUD;
+	delete process.env.MOBILE_PRIVATE_OWNER;
+	delete process.env.MOBILE_PRIVATE_SUBJECT;
 });
 afterEach(() => {
 	for (const [k, v] of previous) {
@@ -32,7 +51,7 @@ async function setup() {
 		...content,
 	});
 	const ok = { id, ...content, decision: 'ok', expected: 'open', comment: '' } as const;
-	return { t, user, owner, outsider, ok, id };
+	return { t, user, owner, other, outsider, ok, id };
 }
 
 test('only the recipient can read, answer or move the marker', async () => {
@@ -90,4 +109,281 @@ test('a later Chief publication cannot absorb a pending edit even when the text 
 	expect(panel.items[0].decision).toBe('open');
 	await user.mutation(api.mobile.mark, { id: panel.events[1]._id });
 	expect((await user.query(api.mobile.panel, {})).events).toEqual([panel.events[0]]);
+});
+
+for (const decision of ['ok', 'comment'] as const) {
+	test('a concurrent ' + decision + ' keeps the same id but blocks publication until receipt', async () => {
+		const { t, owner, user, ok, id } = await setup();
+		const [read] = await t.query(internal.mobile.inbox, { owner });
+		const revision = { owner, kind: read.kind, previous: read._id, title: 'Updated title', body: read.body };
+		const answer = { ...ok, decision, comment: decision === 'comment' ? 'Please revise' : '' };
+		expect(await user.mutation(api.mobile.respond, answer)).toBe(id);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			await expect(t.mutation(internal.mobile.publish, revision)).rejects.toThrow('Acknowledge');
+			expect(await user.mutation(api.mobile.respond, answer)).toBe(id);
+		}
+		expect(await t.query(internal.mobile.inbox, { owner })).toMatchObject([
+			{ _id: id, version: 1, decision, stage: 'waiting' },
+		]);
+		expect((await user.query(api.mobile.panel, {})).events).toHaveLength(2);
+		const receipt = { owner, id, stage: 'received' } as const;
+		await t.mutation(internal.mobile.advance, receipt);
+		await t.mutation(internal.mobile.advance, receipt);
+		const next = await t.mutation(internal.mobile.publish, revision);
+		await expect(t.mutation(internal.mobile.publish, revision)).rejects.toThrow();
+		await expect(user.mutation(api.mobile.respond, answer)).rejects.toThrow();
+		expect(await user.query(api.mobile.history, { kind: read.kind })).toMatchObject([
+			{ _id: next, version: 2, decision: 'open' },
+			{ _id: id, version: 1, decision, stage: 'received' },
+		]);
+		expect((await user.query(api.mobile.panel, {})).events).toHaveLength(4);
+	});
+}
+
+// Mount PRO's actual Better Auth adapter in a disposable in-memory component.
+// No login, deployment, external provider or existing data is used.
+async function privateFixture(
+	options: { anonymous?: boolean; verified?: boolean; provider?: string; wrongBridge?: boolean } = {},
+) {
+	const base = await setup();
+	const { t, owner, user, ok } = base;
+	const event = (await user.query(api.mobile.panel, {})).events[0];
+	await user.mutation(api.mobile.mark, { id: event._id });
+	await user.mutation(api.mobile.respond, ok);
+	t.registerComponent('betterAuth', authSchema, {
+		'./_generated/server.ts': () => import('./betterAuth/_generated/server'),
+		'./adapter.ts': () => import('./betterAuth/adapter'),
+	});
+	const now = Date.now();
+	const dates = { createdAt: now, updatedAt: now };
+	const create = components.betterAuth.adapter.create;
+	const createAccount = (appUser: typeof owner, config: typeof options = {}) =>
+		t.run(async (ctx) => {
+			const authUser = await ctx.runMutation(create, {
+				input: {
+					model: 'user',
+					data: {
+						...dates,
+						name: 'Test',
+						email: appUser + '@example.invalid',
+						emailVerified: config.verified ?? true,
+						isAnonymous: config.anonymous ?? false,
+						userId: config.wrongBridge ? 'wrong' : appUser,
+					},
+				},
+			});
+			const subject: string = authUser._id;
+			await ctx.db.patch(appUser, { authUserId: subject });
+			await ctx.runMutation(create, {
+				input: {
+					model: 'account',
+					data: {
+						...dates,
+						userId: subject,
+						providerId: config.provider ?? 'google',
+						accountId: 'test-' + appUser,
+					},
+				},
+			});
+			return subject;
+		});
+	const subject = await createAccount(owner, options);
+	let serial = 0;
+	const session = async (userId = subject, expiresAt = now + 60000): Promise<string> =>
+		t.run(async (ctx) => {
+			const row = await ctx.runMutation(create, {
+				input: { model: 'session', data: { ...dates, userId, token: 'session-' + ++serial, expiresAt } },
+			});
+			return row._id;
+		});
+	const login = async () => t.withIdentity({ subject, userId: owner, sessionId: await session() });
+	delete process.env.MOBILE_SIMULATION_CLOUD;
+	Object.assign(process.env, {
+		CONVEX_CLOUD_URL: privateCloud,
+		MOBILE_PRIVATE_CLOUD: privateCloud,
+		MOBILE_PRIVATE_OWNER: owner,
+		MOBILE_PRIVATE_SUBJECT: subject,
+	});
+	return { ...base, login, session, subject, event, createAccount };
+}
+
+test('verified PRO identity reopens across sessions with a separate inbox, history, and marker', async () => {
+	const { t, owner, login, event, ok, outsider } = await privateFixture();
+	const first = await login();
+	const kind = 'thread-proposal';
+	expect(await first.query(api.mobile.panel, {})).toMatchObject({
+		simulation: false,
+		items: [],
+		events: [],
+		through: 0,
+	});
+	expect(await first.query(api.mobile.history, { kind })).toEqual([]);
+	expect(await t.query(internal.mobile.inbox, { owner })).toEqual([]);
+	await expect(first.mutation(api.mobile.loadExamples, {})).rejects.toThrow();
+	await expect(first.mutation(api.mobile.respond, ok)).rejects.toThrow();
+	await expect(first.mutation(api.mobile.mark, { id: event._id })).rejects.toThrow();
+	await expect(t.mutation(internal.mobile.advance, { owner, id: ok.id, stage: 'received' })).rejects.toThrow();
+	const id = await t.mutation(internal.mobile.publish, {
+		owner,
+		kind,
+		previous: null,
+		title: ok.title,
+		body: ok.body,
+	});
+	await first.mutation(api.mobile.respond, { ...ok, id });
+	const answered = await first.query(api.mobile.panel, {});
+	await first.mutation(api.mobile.mark, { id: answered.events[0]._id });
+	const reopened = await login();
+	expect(await reopened.query(api.mobile.panel, {})).toMatchObject({
+		owner,
+		through: answered.events[0]._creationTime,
+		events: [],
+		items: [{ _id: id, version: 1, decision: 'ok' }],
+	});
+	expect(await reopened.query(api.mobile.history, { kind })).toHaveLength(1);
+	await expect(outsider.query(api.mobile.panel, {})).rejects.toThrow();
+	await expect(outsider.mutation(api.mobile.respond, { ...ok, id })).rejects.toThrow();
+	await expect(outsider.mutation(api.mobile.mark, { id: answered.events[0]._id })).rejects.toThrow();
+	await t.mutation(internal.mobile.advance, { owner, id, stage: 'received' });
+	expect((await reopened.query(api.mobile.panel, {})).items[0].stage).toBe('received');
+});
+
+test('rejects unknown deployments, ambiguous simulation settings and incomplete private bindings', async () => {
+	const { t, owner, user } = await setup();
+	const deny = async () => {
+		await expect(user.query(api.mobile.panel, {})).rejects.toThrow();
+		await expect(t.query(internal.mobile.inbox, { owner })).rejects.toThrow();
+		await expect(
+			t.mutation(internal.mobile.publish, {
+				owner,
+				kind: 'email-review',
+				previous: null,
+				title: 'Test',
+				body: 'Body',
+			}),
+		).rejects.toThrow();
+	};
+	process.env.MOBILE_PRIVATE_CLOUD = privateCloud;
+	await deny();
+	process.env.MOBILE_PRIVATE_CLOUD = simulationCloud;
+	await deny();
+	delete process.env.MOBILE_PRIVATE_CLOUD;
+	process.env.MOBILE_PRIVATE_OWNER = owner;
+	await deny();
+	delete process.env.MOBILE_PRIVATE_OWNER;
+	process.env.MOBILE_PRIVATE_SUBJECT = '';
+	await deny();
+	delete process.env.MOBILE_PRIVATE_SUBJECT;
+	delete process.env.CONVEX_CLOUD_URL;
+	await deny();
+	process.env.CONVEX_CLOUD_URL = privateCloud;
+	await deny();
+	delete process.env.MOBILE_SIMULATION_CLOUD;
+	await deny();
+	process.env.MOBILE_PRIVATE_CLOUD = privateCloud;
+	await deny();
+	process.env.MOBILE_PRIVATE_OWNER = owner;
+	await deny();
+	process.env.MOBILE_PRIVATE_SUBJECT = '  ';
+	await deny();
+	delete process.env.MOBILE_PRIVATE_OWNER;
+	process.env.MOBILE_PRIVATE_SUBJECT = 'fixture';
+	await deny();
+});
+
+for (const options of [{ anonymous: true }, { verified: false }, { provider: 'credential' }, { wrongBridge: true }]) {
+	test('rejects invalid source identity ' + JSON.stringify(options), async () => {
+		const { t, owner, login } = await privateFixture(options);
+		const session = await login();
+		await expect(session.query(api.mobile.panel, {})).rejects.toThrow('Dashboard access denied');
+		await expect(t.query(internal.mobile.inbox, { owner })).rejects.toThrow('Dashboard access denied');
+	});
+}
+
+test('requires a current session belonging to the configured subject, even when the app user id matches', async () => {
+	const { t, owner, session, subject, login } = await privateFixture();
+	const identity = { subject, userId: owner };
+	for (const claims of [
+		identity,
+		{ ...identity, sessionId: await session('another-subject') },
+		{ ...identity, sessionId: await session(subject, Date.now() - 1) },
+		{ ...identity, subject: 'another-subject', sessionId: await session() },
+	])
+		await expect(t.withIdentity(claims).query(api.mobile.panel, {})).rejects.toThrow();
+	const valid = await login();
+	await t.run((ctx) => ctx.db.patch(owner, { authUserId: 'relinked' }));
+	await expect(valid.query(api.mobile.panel, {})).rejects.toThrow();
+	await expect(t.query(internal.mobile.inbox, { owner })).rejects.toThrow();
+});
+
+test('another verified Google login cannot use either side of the private inbox', async () => {
+	const { t, other, owner, createAccount, session } = await privateFixture();
+	const subject = await createAccount(other);
+	const sessionId = await session(subject);
+	for (const userId of [other, owner]) {
+		const otherLogin = t.withIdentity({ subject, userId, sessionId });
+		await expect(otherLogin.query(api.mobile.history, { kind: 'thread-proposal' })).rejects.toThrow(
+			'Dashboard access denied',
+		);
+		await expect(otherLogin.query(api.mobile.panel, {})).rejects.toThrow('Dashboard access denied');
+	}
+	await expect(t.query(internal.mobile.inbox, { owner: other })).rejects.toThrow('Dashboard access denied');
+	await expect(
+		t.mutation(internal.mobile.publish, {
+			owner: other,
+			kind: 'email-review',
+			previous: null,
+			title: 'Test',
+			body: 'Test',
+		}),
+	).rejects.toThrow('Dashboard access denied');
+});
+
+test('simultaneous response and revision cannot both succeed', async () => {
+	const { t, user, owner, id, ok } = await setup();
+	const [answer, revision] = await Promise.allSettled([
+		user.mutation(api.mobile.respond, ok),
+		t.mutation(internal.mobile.publish, {
+			owner,
+			kind: 'thread-proposal',
+			previous: id,
+			title: 'Revision',
+			body: ok.body,
+		}),
+	]);
+	expect([answer, revision].filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+	const [head] = await t.query(internal.mobile.inbox, { owner });
+	if (answer.status === 'fulfilled') expect(head).toMatchObject({ _id: id, decision: 'ok', stage: 'waiting' });
+	else expect(head).toMatchObject({ title: 'Revision', decision: 'open', version: 2 });
+});
+
+test('the Preview operator can read the simulation inbox without a browser session', async () => {
+	const { t, user, owner, ok, id } = await setup();
+	await user.mutation(api.mobile.respond, ok);
+	expect(await t.query(internal.mobile.inbox, { owner })).toMatchObject([
+		{ _id: id, decision: 'ok', stage: 'waiting' },
+	]);
+	expect((await user.query(api.mobile.panel, {})).simulation).toBe(true);
+	await expect(t.query(api.mobile.panel, {})).rejects.toThrow();
+});
+
+test('a valid verified account cannot override a conflicting cloud or environment', async () => {
+	const { t, owner, login } = await privateFixture();
+	const user = await login();
+	const deny = async () => {
+		await expect(user.query(api.mobile.panel, {})).rejects.toThrow('Dashboard access denied');
+		await expect(t.query(internal.mobile.inbox, { owner })).rejects.toThrow('Dashboard access denied');
+	};
+	process.env.MOBILE_SIMULATION_CLOUD = simulationCloud;
+	await deny();
+	process.env.MOBILE_SIMULATION_CLOUD = privateCloud;
+	await deny();
+	delete process.env.MOBILE_SIMULATION_CLOUD;
+	process.env.MOBILE_PRIVATE_CLOUD = simulationCloud;
+	await deny();
+	process.env.MOBILE_PRIVATE_CLOUD = privateCloud;
+	for (const type of ['development', 'production', '']) {
+		process.env.ENV_TYPE = type;
+		await deny();
+	}
 });

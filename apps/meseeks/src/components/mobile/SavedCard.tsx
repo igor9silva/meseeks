@@ -18,7 +18,9 @@ function restore(key: string): Queue {
 // Persist the in-flight write as well as the latest edit. A retry addresses the same
 // immutable version, never whichever proposal is current on reconnect.
 export function SavedCard({ row }: { row: Review }) {
-	const key = 'pro.mobile.' + row.owner + '.' + row.kind;
+	// Keep existing simulation drafts in place. A private login never replays them.
+	const prefix = row.privateSubject ? 'pro.mobile.private.' + row.privateSubject + '.' : 'pro.mobile.';
+	const key = prefix + row.owner + '.' + row.kind;
 	const respond = useMutation(api.mobile.respond);
 	const [history, show] = useState(false);
 	const rows = useQuery(api.mobile.history, history ? { kind: row.kind } : 'skip');
@@ -93,6 +95,7 @@ export function SavedCard({ row }: { row: Review }) {
 		<section>
 			<ReviewCard
 				kind={row.kind}
+				data={row.privateSubject ? null : undefined}
 				answer={draft ?? row}
 				stage={row.stage}
 				save={error ? undefined : save}
@@ -141,6 +144,7 @@ export function SavedCard({ row }: { row: Review }) {
 							<ReviewCard
 								key={r._id}
 								kind={r.kind}
+								data={r.privateSubject ? null : undefined}
 								answer={r}
 								stage={r.stage}
 								header={<small>Version {r.version}</small>}

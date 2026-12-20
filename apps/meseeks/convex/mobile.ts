@@ -10,34 +10,32 @@ import {
 	type Kind,
 	type Review,
 } from 'schemas/mobile';
-import type { Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, mutation, query, type QueryCtx, type MutationCtx } from './_generated/server';
-import { getCurrentUser } from './users.private';
+import { dashboardRecipient, operatorRecipient } from 'lib/mobileAccess';
 
-function preview() {
-	if (process.env.ENV_TYPE !== 'preview') throw new ConvexError('Only available in Preview.');
+type Recipient = Pick<Review, 'owner' | 'privateSubject'>;
+function belongsTo(row: Recipient | null, recipient: Recipient) {
+	return row?.owner === recipient.owner && row.privateSubject === recipient.privateSubject;
 }
-async function ownerId(ctx: QueryCtx) {
-	preview();
-	return (await getCurrentUser(ctx, {}))._id;
-}
-function versions(ctx: QueryCtx, owner: Id<'users'>, type: Kind) {
+function versions(ctx: QueryCtx, recipient: Recipient, type: Kind) {
 	return ctx.db
 		.query('mobileReviews')
-		.withIndex('by_owner_kind', (q) => q.eq('owner', owner).eq('kind', type))
+		.withIndex('by_recipient_kind', (q) =>
+			q.eq('owner', recipient.owner).eq('privateSubject', recipient.privateSubject).eq('kind', type),
+		)
 		.order('desc');
 }
-async function current(ctx: QueryCtx, owner: Id<'users'>) {
+async function current(ctx: QueryCtx, recipient: Recipient) {
 	const [thread, email] = await Promise.all([
-		versions(ctx, owner, 'thread-proposal').first(),
-		versions(ctx, owner, 'email-review').first(),
+		versions(ctx, recipient, 'thread-proposal').first(),
+		versions(ctx, recipient, 'email-review').first(),
 	]);
 	return [thread, email].filter((r): r is Review => r !== null);
 }
-function marker(ctx: QueryCtx, owner: Id<'users'>) {
+function marker(ctx: QueryCtx, recipient: Recipient) {
 	return ctx.db
 		.query('mobileMarkers')
-		.withIndex('by_owner', (q) => q.eq('owner', owner))
+		.withIndex('by_recipient', (q) => q.eq('owner', recipient.owner).eq('privateSubject', recipient.privateSubject))
 		.unique();
 }
 const stale = () => new ConvexError('The proposal changed. Review the current version before responding.');
@@ -52,7 +50,7 @@ function validateAnswer(answer: Answer) {
 }
 async function append(
 	ctx: MutationCtx,
-	owner: Id<'users'>,
+	recipient: Recipient,
 	type: Kind,
 	previous: Review | null,
 	answer: Answer,
@@ -61,7 +59,7 @@ async function append(
 	validateAnswer(answer);
 	const version = (previous?.version ?? 0) + 1;
 	const id = await ctx.db.insert('mobileReviews', {
-		owner,
+		...recipient,
 		kind: type,
 		// Only client edits are valid retry targets for the previous command.
 		parent: origin === 'user' ? (previous?._id ?? null) : null,
@@ -70,7 +68,7 @@ async function append(
 		stage: 'waiting',
 	});
 	await ctx.db.insert('mobileEvents', {
-		owner,
+		...recipient,
 		text: `${answer.title || 'Untitled'} · v${version} · ${summary[answer.decision]}`,
 	});
 	return id;
@@ -80,38 +78,51 @@ export const panel = query({
 	args: {},
 	returns: v.object({
 		owner: v.id('users'),
+		simulation: v.boolean(),
 		items: v.array(review),
 		events: v.array(change),
 		through: v.number(),
 		truncated: v.boolean(),
 	}),
 	handler: async (ctx) => {
-		const owner = await ownerId(ctx);
-		const items = await current(ctx, owner);
-		const through = (await marker(ctx, owner))?.through ?? 0;
+		const recipient = await dashboardRecipient(ctx);
+		const items = await current(ctx, recipient);
+		const through = (await marker(ctx, recipient))?.through ?? 0;
 		const events = await ctx.db
 			.query('mobileEvents')
-			.withIndex('by_owner', (q) => q.eq('owner', owner).gt('_creationTime', through))
+			.withIndex('by_recipient', (q) =>
+				q
+					.eq('owner', recipient.owner)
+					.eq('privateSubject', recipient.privateSubject)
+					.gt('_creationTime', through),
+			)
 			.order('desc')
 			.take(51);
-		return { owner, items, events: events.slice(0, 50), through, truncated: events.length > 50 };
+		return {
+			owner: recipient.owner,
+			simulation: !recipient.privateSubject,
+			items,
+			events: events.slice(0, 50),
+			through,
+			truncated: events.length > 50,
+		};
 	},
 });
 export const history = query({
 	args: { kind },
 	returns: v.array(review),
-	handler: async (ctx, args) => versions(ctx, await ownerId(ctx), args.kind).take(30),
+	handler: async (ctx, args) => versions(ctx, await dashboardRecipient(ctx), args.kind).take(30),
 });
 export const mark = mutation({
 	args: { id: v.id('mobileEvents') },
 	returns: v.null(),
 	handler: async (ctx, { id }) => {
-		const owner = await ownerId(ctx);
+		const recipient = await dashboardRecipient(ctx);
 		const event = await ctx.db.get(id);
-		if (event?.owner !== owner) throw stale();
-		const old = await marker(ctx, owner);
+		if (!event || !belongsTo(event, recipient)) throw stale();
+		const old = await marker(ctx, recipient);
 		const through = event._creationTime;
-		if (!old) await ctx.db.insert('mobileMarkers', { owner, through });
+		if (!old) await ctx.db.insert('mobileMarkers', { ...recipient, through });
 		else if (through > old.through) await ctx.db.patch(old._id, { through });
 		return null;
 	},
@@ -121,16 +132,17 @@ export const loadExamples = mutation({
 	args: {},
 	returns: v.null(),
 	handler: async (ctx) => {
-		const owner = await ownerId(ctx);
-		if ((await current(ctx, owner)).length) return null;
+		const recipient = await dashboardRecipient(ctx);
+		if (recipient.privateSubject) throw new ConvexError('Examples are only available in simulation.');
+		if ((await current(ctx, recipient)).length) return null;
 		for (const k of ['thread-proposal', 'email-review'] as const)
-			await append(ctx, owner, k, null, { ...examples[k], ...open }, 'chief');
+			await append(ctx, recipient, k, null, { ...examples[k], ...open }, 'chief');
 		await ctx.db.insert('mobileEvents', {
-			owner,
+			...recipient,
 			text: exampleChanges['task-changes'],
 			card: 'task-changes',
 		});
-		await ctx.db.insert('mobileEvents', { owner, text: exampleChanges.calendar, card: 'calendar' });
+		await ctx.db.insert('mobileEvents', { ...recipient, text: exampleChanges.calendar, card: 'calendar' });
 		return null;
 	},
 });
@@ -146,10 +158,10 @@ export const respond = mutation({
 	},
 	returns: v.id('mobileReviews'),
 	handler: async (ctx, { id, expected, ...answer }) => {
-		const owner = await ownerId(ctx);
+		const recipient = await dashboardRecipient(ctx);
 		const base = await ctx.db.get(id);
-		if (base?.owner !== owner) throw stale();
-		const row = await versions(ctx, owner, base.kind).first();
+		if (!base || !belongsTo(base, recipient)) throw stale();
+		const row = await versions(ctx, recipient, base.kind).first();
 		if (!row) throw stale();
 		// Replaying the same command after closing the page must not create another delivery.
 		const same =
@@ -166,12 +178,12 @@ export const respond = mutation({
 			validateAnswer(answer);
 			await ctx.db.patch(id, { decision: answer.decision, comment: answer.comment });
 			await ctx.db.insert('mobileEvents', {
-				owner,
+				...recipient,
 				text: `${row.title} · v${row.version} · ${summary[answer.decision]}`,
 			});
 			return id;
 		}
-		return append(ctx, owner, row.kind, row, answer, 'user');
+		return append(ctx, recipient, row.kind, row, answer, 'user');
 	},
 });
 
@@ -186,19 +198,23 @@ export const publish = internalMutation({
 	},
 	returns: v.id('mobileReviews'),
 	handler: async (ctx, { owner, kind, previous, title, body }) => {
-		preview();
+		const recipient = await operatorRecipient(ctx, owner);
 		if (!(await ctx.db.get(owner)) || !title.trim() || !body.trim()) throw stale();
-		const row = await versions(ctx, owner, kind).first();
+		const row = await versions(ctx, recipient, kind).first();
 		if ((row?._id ?? null) !== previous) throw stale();
-		return append(ctx, owner, kind, row, { title, body, ...open }, 'chief');
+		// The first answer can patch the same id after the operator read it.
+		// Check the state inside this mutation, before replacing the inbox head.
+		if (row && row.decision !== 'open' && row.stage === 'waiting')
+			throw new ConvexError('Acknowledge the current response before publishing a revision.');
+		return append(ctx, recipient, kind, row, { title, body, ...open }, 'chief');
 	},
 });
 export const inbox = internalQuery({
 	args: { owner: v.id('users') },
 	returns: v.array(review),
 	handler: async (ctx, { owner }) => {
-		preview();
-		return current(ctx, owner);
+		const recipient = await operatorRecipient(ctx, owner);
+		return current(ctx, recipient);
 	},
 });
 const next = {
@@ -215,18 +231,22 @@ export const advance = internalMutation({
 	},
 	returns: v.null(),
 	handler: async (ctx, { owner, id, stage }) => {
-		preview();
+		const recipient = await operatorRecipient(ctx, owner);
 		const row = await ctx.db.get(id);
 		if (
-			row?.owner !== owner ||
+			!row ||
+			!belongsTo(row, recipient) ||
 			row.decision === 'open' ||
-			(await versions(ctx, owner, row.kind).first())?._id !== id
+			(await versions(ctx, recipient, row.kind).first())?._id !== id
 		)
 			throw stale();
 		if (row.stage === stage) return null;
 		if (!next[stage].from.includes(row.stage)) throw stale();
 		await ctx.db.patch(id, { stage });
-		await ctx.db.insert('mobileEvents', { owner, text: `${row.title} · v${row.version} · ${next[stage].label}` });
+		await ctx.db.insert('mobileEvents', {
+			...recipient,
+			text: `${row.title} · v${row.version} · ${next[stage].label}`,
+		});
 		return null;
 	},
 });

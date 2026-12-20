@@ -39,7 +39,7 @@ function Dashboard() {
 		<Tabs defaultValue="decisions" className="w-full min-w-0 space-y-4 p-3 pb-8 sm:p-6 [overflow-wrap:anywhere]">
 			<div className="flex items-center justify-between">
 				<h1 className="text-2xl font-bold">Dashboard</h1>
-				<Badge variant="secondary">Simulation</Badge>
+				<Badge variant="secondary">{data.simulation ? 'Simulation' : 'Private'}</Badge>
 			</div>
 			<TabsList aria-label="Dashboard" className="flex h-auto w-full">
 				<TabsTrigger className="min-h-10 flex-1 gap-1.5 px-1" value="decisions">
@@ -66,26 +66,35 @@ function Dashboard() {
 				{!items.length && (
 					<Card className="space-y-3 p-5">
 						<CardTitle>No requests yet</CardTitle>
-						<CardDescription>
-							Load two sample requests or publish one with the Preview account ID below.
-						</CardDescription>
-						<Button disabled={busy} onClick={() => run(() => seed({}))}>
-							Load examples
-						</Button>
+						{data.simulation && (
+							<>
+								<CardDescription>
+									Load two sample requests or publish one with the Preview account ID below.
+								</CardDescription>
+								<Button disabled={busy} onClick={() => run(() => seed({}))}>
+									Load examples
+								</Button>
+							</>
+						)}
 					</Card>
 				)}
 				{!!items.length && !pending && <CardDescription>All decisions are up to date.</CardDescription>}
 				{items.map((row) => (
-					<SavedCard row={row} key={row.owner + row.kind} />
+					<SavedCard row={row} key={[row.privateSubject, row.owner, row.kind].join('.')} />
 				))}
-				<details className="space-y-2 text-sm text-muted-foreground">
-					<summary className="cursor-pointer py-3">Chief of Staff connection</summary>
-					<p>Preview account ID</p>
-					<code className="select-all" data-owner={data.owner}>
-						{data.owner}
-					</code>
-					<p>The Chief checks responses manually. Saving does not notify the chat or run external actions.</p>
-				</details>
+				{data.simulation && (
+					<details className="space-y-2 text-sm text-muted-foreground">
+						<summary className="cursor-pointer py-3">Chief of Staff connection</summary>
+						<p>Preview account ID</p>
+						<code className="select-all" data-owner={data.owner}>
+							{data.owner}
+						</code>
+						<p>
+							The Chief checks responses manually. Saving does not notify the chat or run external
+							actions.
+						</p>
+					</details>
+				)}
 			</TabsContent>
 			<TabsContent value="changes" className="space-y-5">
 				<div className="flex items-center justify-between gap-2">
@@ -112,7 +121,7 @@ function Dashboard() {
 							</time>
 							<p>{e.text}</p>
 						</div>
-						{e.card && <InfoCard kind={e.card} />}
+						{data.simulation && e.card && <InfoCard kind={e.card} />}
 					</section>
 				))}
 				{data.truncated && (

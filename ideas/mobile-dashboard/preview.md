@@ -17,11 +17,11 @@ O marcador de leitura usa `mobile:mark` e só muda ao tocar em **Mark as seen**.
 
 ## Publicação e leitura pelo Chief
 
-Use o terminal autenticado do projeto em `apps/meseeks`. Confirme no Vercel o projeto `ispro/meseeks`, a branch e o commit da PR. Confira se a URL retornada abaixo corresponde ao Convex do Preview e se o tipo é `preview`. Todos os comandos especificam o destino.
+Use o terminal autenticado do projeto em `apps/meseeks`. Confirme na Vercel o projeto `ispro/meseeks`, a branch e o commit da PR. A consulta abaixo deve retornar `true` nos três campos antes de testar. Não coloque URLs físicas, identificadores de conta ou respostas da fila em commits, comentários ou capturas públicas.
 
 ```sh
 target='isPro:meseeks:preview/painel-iphone-local'
-bunx convex run --deployment "$target" --inline-query '({target: process.env.CONVEX_CLOUD_URL, type: process.env.ENV_TYPE})'
+bunx convex run --deployment "$target" --inline-query '({preview:process.env.ENV_TYPE==="preview",simulationBound:!!process.env.CONVEX_CLOUD_URL && process.env.MOBILE_SIMULATION_CLOUD===process.env.CONVEX_CLOUD_URL,privateAbsent:process.env.MOBILE_PRIVATE_CLOUD===undefined && process.env.MOBILE_PRIVATE_OWNER===undefined && process.env.MOBILE_PRIVATE_SUBJECT===undefined})'
 ```
 
 Defina `owner` com o ID da conta fictícia. Em uma conta nova, antes de carregar exemplos, publique uma proposta.
@@ -41,9 +41,26 @@ bunx convex run --deployment "$target" mobile:advance "{\"owner\":\"$owner\",\"i
 
 O painel mostra **Received by the Chief of Staff**. A confirmação repetida é idempotente. Se a versão mudar, consulte a fila novamente antes de confirmar. Para devolver uma revisão, publique com `previous` igual ao ID da versão atual do mesmo tipo. Os estados `running`, `failed` e `done` são simulações manuais e não acionam serviços externos.
 
+O primeiro OK ou comentário pode manter o ID do pedido. Se a resposta chegar entre a leitura e a publicação, `mobile:publish` recusa a revisão com `Acknowledge the current response`. Releia `mobile:inbox`, examine o conteúdo, confirme a versão respondida e só então publique a revisão. Se a publicação já tiver vencido a corrida, a resposta à versão antiga será recusada. Após perda de conexão, consulte a fila antes de repetir uma publicação. Repetir o mesmo `previous` não cria uma versão duplicada.
+
+## Ativação privada futura
+
+Esta PR mantém apenas a simulação ativa. A configuração pertence ao servidor Convex. A interface e a API exigem Preview. Produção, DEV, destino ausente ou divergente e modos simultâneos ficam bloqueados.
+
+| Modo | Configuração exclusiva no servidor |
+| --- | --- |
+| Simulação da PR | `ENV_TYPE=preview` e `MOBILE_SIMULATION_CLOUD` igual a `CONVEX_CLOUD_URL`. As três variáveis privadas precisam estar ausentes. |
+| Privado | Em outro banco limpo e persistente, `ENV_TYPE=preview`, `MOBILE_PRIVATE_CLOUD` igual a `CONVEX_CLOUD_URL`, `MOBILE_PRIVATE_OWNER` com o ID do usuário PRO e `MOBILE_PRIVATE_SUBJECT` com o ID correspondente do Better Auth. A variável de simulação precisa estar ausente. |
+
+1. Após aprovação, preparar o destino privado separado e o login do PRO nesse destino. Não reutilizar o banco da simulação, copiar tabelas ou importar sessões, respostas, marcadores ou rascunhos. Não alterar a URL gerenciada pelo Convex.
+2. Vincular uma única conta PRO com e-mail verificado à identidade Google do Better Auth. O servidor confere o vínculo nos dois sentidos e recusa a identidade anônima. A dashboard também verifica o titular e a validade da sessão. As chamadas internas do Chief validam o destinatário sem usar o cookie do navegador.
+3. Antes de usar decisões reais, testar com conteúdo fictício em duas sessões novas do mesmo usuário e uma segunda conta. Conferir fila inicial vazia, persistência de resposta e marcador após novo login, recusa da segunda conta e recibo pelo Chief. Validar o iPhone fora do Wi-Fi.
+
+Os registros de teste continuam sem `privateSubject`. Consultas, alterações por ID, marcadores e rascunhos privados usam um espaço separado. O catálogo mantém exemplos locais nos dois modos. O modo privado bloqueia `loadExamples` e omite o conteúdo fictício dos pedidos. Os metadados reais, o envio automático ao Chief e as ações externas continuam fora desta entrega.
+
 ## Limites e verificação
 
-- Um pedido atual por tipo e conta. Uma nova publicação do mesmo tipo substitui o pedido atual. O histórico mostra até 30 versões por tipo e o painel exibe as 50 mudanças mais recentes após o marcador.
+- Um pedido atual por tipo e conta. Uma resposta em espera impede a substituição pelo Chief até o recibo. O histórico mostra até 30 versões por tipo e o painel exibe as 50 mudanças mais recentes após o marcador.
 - Use dados fictícios. Só `thread-proposal` e `email-review` aceitam publicação pelo operador. O modelo, o remetente, o trecho e o artigo vêm de exemplos locais. A opção **Load examples** cria apenas os cartões iniciais de uma conta sem pedidos.
 - A agenda e as tarefas em **Changes** partem de eventos de exemplo. Seus detalhes são fictícios e definidos na interface. O catálogo usa os mesmos componentes com estado local. Para comparar a agenda de cinco semanas com a versão de um dia, selecione **Catalog → calendar → Compare**. A data simulada é 6 de abril de 2027. Em telas estreitas, **Today → Free day** mantém hoje visível mesmo sem compromissos.
 - As funções do operador são internas. Não há monitoramento automático de conversas. A sessão de teste não representa uma aprovação de Igor.

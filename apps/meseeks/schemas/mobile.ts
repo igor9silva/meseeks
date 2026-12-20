@@ -9,8 +9,10 @@ export const stage = v.union(
 	v.literal('failed'),
 	v.literal('done'),
 );
+// Missing privateSubject is reserved for the original Preview fixtures.
+export const recipientFields = { owner: v.id('users'), privateSubject: v.optional(v.string()) };
 export const reviewFields = {
-	owner: v.id('users'),
+	...recipientFields,
 	kind,
 	version: v.number(),
 	title: v.string(),
@@ -22,7 +24,7 @@ export const reviewFields = {
 };
 export const review = v.object({ ...reviewFields, _id: v.id('mobileReviews'), _creationTime: v.number() });
 export const eventFields = {
-	owner: v.id('users'),
+	...recipientFields,
 	text: v.string(),
 	card: v.optional(v.union(v.literal('calendar'), v.literal('task-changes'))),
 };
