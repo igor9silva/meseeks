@@ -26,10 +26,21 @@ function useCookieBackedConvexAuth() {
 	const tokenRef = useRef<string | null>(null);
 
 	useEffect(() => {
-		const initialToken = readConvexJwtCookie();
-		tokenRef.current = initialToken;
-		setToken(initialToken);
-		setHasLoadedToken(true);
+		let cancelled = false;
+		async function initialize() {
+			// Better Auth clears the Convex JWT on new sign-ins. On the Preview,
+			// exchange the established session for its JWT before showing the login screen.
+			const initialToken =
+				readConvexJwtCookie() ?? (import.meta.env.VERCEL_ENV === 'preview' ? await requestConvexToken() : null);
+			if (cancelled) return;
+			tokenRef.current = initialToken;
+			setToken(initialToken);
+			setHasLoadedToken(true);
+		}
+		void initialize();
+		return () => {
+			cancelled = true;
+		};
 	}, []);
 
 	useEffect(() => {

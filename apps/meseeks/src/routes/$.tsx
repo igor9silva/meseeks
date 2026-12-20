@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 import { track } from '@vercel/analytics/react';
 import { z } from 'zod';
 import { BasicError } from '~/components/BasicError';
@@ -13,6 +13,11 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute('/$')({
+	beforeLoad: ({ location }) => {
+		if (import.meta.env.VERCEL_ENV === 'preview' && location.pathname === '/painel') {
+			throw redirect({ to: '/dashboard', replace: true });
+		}
+	},
 	component: MDXPage,
 	errorComponent: () => <BasicError text="Not found (or something else went wrong)." />,
 	validateSearch: searchSchema,

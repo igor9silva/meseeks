@@ -17,6 +17,7 @@ import type * as drafts from "../drafts.js";
 import type * as http from "../http.js";
 import type * as magicRock from "../magicRock.js";
 import type * as migrations from "../migrations.js";
+import type * as mobile from "../mobile.js";
 import type * as reactor from "../reactor.js";
 import type * as schedule_lifecycle from "../schedule/lifecycle.js";
 import type * as schedules from "../schedules.js";
@@ -47,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   magicRock: typeof magicRock;
   migrations: typeof migrations;
+  mobile: typeof mobile;
   reactor: typeof reactor;
   "schedule/lifecycle": typeof schedule_lifecycle;
   schedules: typeof schedules;
