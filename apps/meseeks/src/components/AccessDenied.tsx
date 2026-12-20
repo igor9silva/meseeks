@@ -77,6 +77,7 @@ export function AccessDenied() {
 
 	return (
 		<div className="h-screen w-full flex flex-col items-center justify-center gap-4">
+			<img src="/static/logo-glass/logo-dark-192.png" width={96} height={96} alt="" className="mb-4" />
 			<div className="flex flex-wrap items-center justify-center gap-3">
 				<LoadingButton onClick={handleSignIn} loading={isSigningIn} loadingText="Redirecting...">
 					Continue with Google
