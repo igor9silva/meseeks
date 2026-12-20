@@ -2,7 +2,8 @@ import { ConvexQueryClient } from '@convex-dev/react-query';
 import { QueryClient } from '@tanstack/react-query';
 import { createRouter as createTanStackRouter } from '@tanstack/react-router';
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query';
-import { ConvexAuthProvider } from '~/components/ConvexAuthProvider';
+import { ConvexProviderWithAuth } from 'convex/react';
+import { useBetterAuth } from '~/hooks/useBetterAuth';
 import { LauncherProvider } from '~/components/Launcher';
 import { Loading } from '~/components/Loading';
 import { ThemeProvider } from '~/components/ThemeProvider';
@@ -19,6 +20,8 @@ export function createRouter() {
 		verbose: false,
 		unsavedChangesWarning: true,
 		authRefreshTokenLeewaySeconds: 60,
+		// Schedule refresh from the accepted JWT's expiry instead of refetching on every reload.
+		initialAuthTokenReuse: true,
 	});
 
 	const queryClient: QueryClient = new QueryClient({
@@ -45,11 +48,11 @@ export function createRouter() {
 		context: { queryClient },
 		Wrap: ({ children }) => {
 			return (
-				<ConvexAuthProvider client={convexQueryClient.convexClient}>
+				<ConvexProviderWithAuth client={convexQueryClient.convexClient} useAuth={useBetterAuth}>
 					<ThemeProvider>
 						<LauncherProvider>{children}</LauncherProvider>
 					</ThemeProvider>
-				</ConvexAuthProvider>
+				</ConvexProviderWithAuth>
 			);
 		},
 	});

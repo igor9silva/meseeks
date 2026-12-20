@@ -1,4 +1,6 @@
-import { convex as convexPlugin } from '@convex-dev/better-auth/plugins';
+import { convex as convexPlugin, JWT_COOKIE_NAME } from '@convex-dev/better-auth/plugins';
+import { createAuthMiddleware, isAPIError } from 'better-auth/api';
+import { expireCookie } from 'better-auth/cookies';
 import { anonymous } from 'better-auth/plugins';
 import type { DBAdapterInstance } from 'better-auth';
 import { authBasePath } from 'lib/auth';
@@ -33,13 +35,23 @@ export function createAuthOptions(input: CreateAuthOptionsArgs) {
 		account: {
 			encryptOAuthTokens: true,
 		},
+		hooks: {
+			// The plugin clears the JWT on a missing /get-session, but leaves it
+			// on a rejected /convex/token. Don't reuse it on the next reload.
+			after: createAuthMiddleware(async (ctx) => {
+				const result = ctx.context.returned;
+				if (ctx.path !== '/convex/token' || !isAPIError(result)) return;
+				if (result.statusCode === 401 || result.statusCode === 403) {
+					expireCookie(ctx, ctx.context.createAuthCookie(JWT_COOKIE_NAME));
+				}
+			}),
+		},
 		advanced: {
 			disableOriginCheck: input.allowAnonymousSignIn,
 			cookies: {
-				convex_jwt: {
+				[JWT_COOKIE_NAME]: {
 					attributes: {
-						// the custom convex auth bridge reads this jwt on reload so we can
-						// skip better auth startup session requests in the normal case.
+						// The client reads this JWT to skip the session lookup on reload.
 						httpOnly: false,
 					},
 				},
