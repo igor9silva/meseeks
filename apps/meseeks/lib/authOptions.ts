@@ -1,4 +1,4 @@
-import { convex as convexPlugin } from '@convex-dev/better-auth/plugins';
+import { convex as convexPlugin, JWT_COOKIE_NAME } from '@convex-dev/better-auth/plugins';
 import { anonymous } from 'better-auth/plugins';
 import type { DBAdapterInstance } from 'better-auth';
 import { authBasePath } from 'lib/auth';
@@ -36,7 +36,7 @@ export function createAuthOptions(input: CreateAuthOptionsArgs) {
 		advanced: {
 			disableOriginCheck: input.allowAnonymousSignIn,
 			cookies: {
-				convex_jwt: {
+				[JWT_COOKIE_NAME]: {
 					attributes: {
 						// the custom convex auth bridge reads this jwt on reload so we can
 						// skip better auth startup session requests in the normal case.
