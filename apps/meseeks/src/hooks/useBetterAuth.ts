@@ -1,14 +1,16 @@
 import { JWT_COOKIE_NAME } from '@convex-dev/better-auth/plugins';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { focusManager, type QueryClient, queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSessionCookie } from 'better-auth/cookies';
 import { jwtDecode } from 'jwt-decode';
 import { getConvexToken, getSession } from 'lib/auth-client';
+import { useEffect } from 'react';
 
 const sessionRefreshLeadSeconds = 3 * 24 * 60 * 60;
+const tokenLeewaySeconds = 60;
 
 // The cookie only lets us skip a session lookup. Convex validates the JWT before
 // rendering authenticated content and asks for a fresh one if it rejects it.
-function cachedToken(minLifetimeSeconds = 60) {
+function cachedToken(minLifetimeSeconds = tokenLeewaySeconds) {
 	if (typeof document === 'undefined') return null;
 
 	try {
@@ -28,13 +30,9 @@ export const sessionQuery = queryOptions({
 	initialData: () => (cachedToken() ? true : undefined),
 	refetchOnMount: false,
 	retry: false,
-	networkMode: 'always',
-	queryFn: async ({ client, queryKey }) => {
-		// On focus, honor another tab's sign-out even offline. On first load,
-		// sign-in itself clears the JWT, so let the session mint its replacement.
-		if (client.getQueryData(queryKey) === true && !cachedToken(0)) return false;
-
-		const { data, error } = await getSession();
+	// Sign-in clears the JWT. The established session can mint its replacement.
+	queryFn: async ({ signal }) => {
+		const { data, error } = await getSession({ fetchOptions: { signal } });
 		if (error && error.status !== 401 && error.status !== 403) throw error;
 		return Boolean(data?.session);
 	},
@@ -43,12 +41,22 @@ export const sessionQuery = queryOptions({
 	refetchOnReconnect: false,
 });
 
+// A focus refetch can be paused offline or shared with a pending request.
+// Neither should delay a sign-out that another tab already completed.
+export function watchSignOut(client: QueryClient) {
+	return focusManager.subscribe((focused) => {
+		if (!focused || !client.getQueryData(sessionQuery.queryKey) || cachedToken(0)) return;
+		void client.cancelQueries(sessionQuery);
+		client.setQueryData(sessionQuery.queryKey, false);
+	});
+}
+
 function isTransient(status: number) {
 	return status === 408 || status === 429 || status >= 500;
 }
 
 export async function fetchAccessToken({ forceRefreshToken }: { forceRefreshToken: boolean }) {
-	const cached = cachedToken(forceRefreshToken ? 0 : 60);
+	const cached = cachedToken(forceRefreshToken ? 0 : tokenLeewaySeconds);
 	if (!forceRefreshToken && cached) return cached;
 
 	try {
@@ -74,6 +82,8 @@ export async function fetchAccessToken({ forceRefreshToken }: { forceRefreshToke
 }
 
 export function useBetterAuth() {
+	const client = useQueryClient();
 	const { data, isPending } = useQuery(sessionQuery);
+	useEffect(() => watchSignOut(client), [client]);
 	return { isLoading: isPending, isAuthenticated: data ?? false, fetchAccessToken };
 }

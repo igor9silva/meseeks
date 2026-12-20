@@ -1,7 +1,7 @@
-import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import * as auth from 'lib/auth-client';
-import { fetchAccessToken, sessionQuery } from './useBetterAuth';
+import { fetchAccessToken, sessionQuery, watchSignOut } from './useBetterAuth';
 
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
 const client = new QueryClient();
@@ -76,20 +76,42 @@ test('a missing, malformed or expired JWT cannot sign in a visitor without a ses
 	}
 });
 
-test('focus after sign-out in another tab clears the session even offline, without HTTP', async () => {
+test('focus after sign-out in another tab clears the session even offline, without HTTP', () => {
 	setCookies(`better-auth.convex_jwt=${jwt(86400)}`);
 	const check = spyOn(auth, 'getSession').mockResolvedValue(failure(503));
 	const session = new QueryObserver(client, sessionQuery);
 	const unsubscribe = session.subscribe(() => {});
+	const stop = watchSignOut(client);
 	expect(session.getCurrentResult().data).toBe(true);
 
 	onlineManager.setOnline(false);
 	setCookies('');
-	client.getQueryCache().onFocus();
+	focusManager.onFocus();
+	stop();
 	expect(session.getCurrentResult().isPaused).toBe(false);
-	await client.getQueryCache().find({ queryKey: sessionQuery.queryKey })?.promise;
 	expect(session.getCurrentResult().data).toBe(false);
+	expect(session.shouldFetchOnWindowFocus()).toBe(false);
 	expect(check).not.toHaveBeenCalled();
+	unsubscribe();
+});
+
+test('sign-out cancels a pending session check and ignores its late success', async () => {
+	setCookies(`better-auth.convex_jwt=${jwt(86400)}`);
+	const pending = Promise.withResolvers<boolean>();
+	const session = new QueryObserver(client, { ...sessionQuery, queryFn: () => pending.promise });
+	const unsubscribe = session.subscribe(() => {});
+	const stop = watchSignOut(client);
+	const request = session.refetch();
+	expect(session.getCurrentResult().isFetching).toBe(true);
+
+	setCookies('');
+	focusManager.onFocus();
+	stop();
+	expect(session.getCurrentResult().data).toBe(false);
+	expect(client.isFetching(sessionQuery)).toBe(0);
+	pending.resolve(true);
+	await request;
+	expect(session.getCurrentResult().data).toBe(false);
 	unsubscribe();
 });
 
