@@ -24,12 +24,24 @@ function useCookieBackedConvexAuth() {
 	const [hasLoadedToken, setHasLoadedToken] = useState(false);
 	const [token, setToken] = useState<string | null>(null);
 	const tokenRef = useRef<string | null>(null);
+	const initialRequest = useRef<Promise<string | null> | null>(null);
 
 	useEffect(() => {
-		const initialToken = readConvexJwtCookie();
-		tokenRef.current = initialToken;
-		setToken(initialToken);
-		setHasLoadedToken(true);
+		let cancelled = false;
+		// Sign-in clears the previous Convex JWT. Only the established Better Auth
+		// session can mint its replacement, so wait before showing the sign-in page.
+		initialRequest.current ??= loadInitialConvexToken(document.cookie, requestConvexToken);
+		void initialRequest.current.then((initialToken) => {
+			if (cancelled) return;
+			tokenRef.current = initialToken;
+			setToken(initialToken);
+			setHasLoadedToken(true);
+			initialRequest.current = null;
+		});
+
+		return () => {
+			cancelled = true;
+		};
 	}, []);
 
 	useEffect(() => {
@@ -120,13 +132,15 @@ async function requestConvexToken() {
 		});
 }
 
-function readConvexJwtCookie() {
-	//
-	if (typeof document === 'undefined') return null;
+export async function loadInitialConvexToken(cookies: string, requestToken: () => Promise<string | null>) {
+	return readConvexJwtCookie(cookies) ?? requestToken();
+}
 
+function readConvexJwtCookie(cookieHeader = document.cookie) {
+	//
 	// better auth names component cookies with a prefix, so support both the base
 	// cookie name and the component-prefixed variant.
-	const cookies = document.cookie.split('; ');
+	const cookies = cookieHeader.split('; ');
 
 	for (const cookieName of convexJwtCookieNames) {
 		//
@@ -162,13 +176,13 @@ function shouldRefreshConvexJwt(token: string) {
 function parseJwtPayload(token: string) {
 	//
 	const encodedPayload = token.split('.')[1];
-	if (!encodedPayload || typeof window === 'undefined') return null;
+	if (!encodedPayload) return null;
 
 	const normalizedPayload = encodedPayload.replace(/-/g, '+').replace(/_/g, '/');
 	const paddedPayload = normalizedPayload.padEnd(Math.ceil(normalizedPayload.length / 4) * 4, '=');
 
 	try {
-		const decodedPayload = window.atob(paddedPayload);
+		const decodedPayload = atob(paddedPayload);
 		const parsedPayload = JSON.parse(decodedPayload);
 		const result = jwtPayloadSchema.safeParse(parsedPayload);
 
