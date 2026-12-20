@@ -73,3 +73,21 @@ test('retries are idempotent and only the latest answer can be acknowledged', as
 		'ok',
 	]);
 });
+
+test('a later Chief publication cannot absorb a pending edit even when the text matches', async () => {
+	const { t, user, owner, ok, id } = await setup();
+	const title = 'Revisão do catálogo';
+	const next = await t.mutation(internal.mobile.publish, {
+		owner,
+		kind: 'thread-proposal',
+		previous: id,
+		title,
+		body: ok.body,
+	});
+	await expect(user.mutation(api.mobile.respond, { ...ok, title, decision: 'open' })).rejects.toThrow();
+	const panel = await user.query(api.mobile.panel, {});
+	expect(panel.items[0]._id).toBe(next);
+	expect(panel.items[0].decision).toBe('open');
+	await user.mutation(api.mobile.mark, { id: panel.events[1]._id });
+	expect((await user.query(api.mobile.panel, {})).events).toEqual([panel.events[0]]);
+});

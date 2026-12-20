@@ -96,7 +96,7 @@ export function SavedCard({ row }: { row: Review }) {
 				stage={row.stage}
 				save={error ? undefined : save}
 				header={
-					<button className="flat" onClick={() => show(!history)}>
+					<button className="flat" aria-expanded={history} onClick={() => show(!history)}>
 						v{row.version} · Histórico
 					</button>
 				}
@@ -131,16 +131,19 @@ export function SavedCard({ row }: { row: Review }) {
 				}
 			/>
 			{history && (
-				<div>
-					{rows?.map((r) => (
-						<ReviewCard
-							key={r._id}
-							kind={r.kind}
-							answer={r}
-							stage={r.stage}
-							header={<small>Versão {r.version}</small>}
-						/>
-					))}
+				<div className="past">
+					{rows?.length === 1 && <small>Sem versões anteriores.</small>}
+					{rows
+						?.filter((r) => r._id !== row._id)
+						.map((r) => (
+							<ReviewCard
+								key={r._id}
+								kind={r.kind}
+								answer={r}
+								stage={r.stage}
+								header={<small>Versão {r.version}</small>}
+							/>
+						))}
 				</div>
 			)}
 		</section>

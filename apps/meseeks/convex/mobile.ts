@@ -33,18 +33,29 @@ function marker(ctx: QueryCtx, owner: Id<'users'>) {
 const stale = () => new ConvexError('A proposta mudou. Confira a versão atual antes de responder.');
 const open = { decision: 'open', comment: '' } as const;
 const summary = { open: 'Para decidir', comment: 'Comentário salvo', ok: 'OK salvo' };
-async function append(ctx: MutationCtx, owner: Id<'users'>, type: Kind, previous: Review | null, answer: Answer) {
+function validateAnswer(answer: Answer) {
 	if (answer.title.length > 180 || answer.body.length > 4000 || answer.comment.length > 2000)
 		throw new ConvexError('Texto muito longo.');
 	if (answer.decision === 'ok' && (!answer.body.trim() || !answer.title.trim()))
 		throw new ConvexError('Preencha a proposta.');
 	if ((answer.decision === 'comment') !== Boolean(answer.comment.trim()))
 		throw new ConvexError('Comentário inválido.');
+}
+async function append(
+	ctx: MutationCtx,
+	owner: Id<'users'>,
+	type: Kind,
+	previous: Review | null,
+	answer: Answer,
+	origin: 'user' | 'chief',
+) {
+	validateAnswer(answer);
 	const version = (previous?.version ?? 0) + 1;
 	const id = await ctx.db.insert('mobileReviews', {
 		owner,
 		kind: type,
-		parent: previous?._id ?? null,
+		// Only client edits are valid retry targets for the previous command.
+		parent: origin === 'user' ? (previous?._id ?? null) : null,
 		version,
 		...answer,
 		stage: 'waiting',
@@ -104,7 +115,7 @@ export const loadExamples = mutation({
 		const owner = await ownerId(ctx);
 		if ((await current(ctx, owner)).length) return null;
 		for (const k of ['thread-proposal', 'email-review'] as const)
-			await append(ctx, owner, k, null, { ...examples[k], ...open });
+			await append(ctx, owner, k, null, { ...examples[k], ...open }, 'chief');
 		await ctx.db.insert('mobileEvents', {
 			owner,
 			text: 'O prazo da capa mudou e uma tarefa foi criada.',
@@ -143,21 +154,15 @@ export const respond = mutation({
 		if (edited && row.kind === 'email-review') throw stale();
 		if (!edited && row.decision === 'open') {
 			if (answer.decision === 'open') return id;
+			validateAnswer(answer);
 			await ctx.db.patch(id, { decision: answer.decision, comment: answer.comment });
-			if (
-				answer.comment.length > 2000 ||
-				(answer.decision === 'comment') !== Boolean(answer.comment.trim()) ||
-				!answer.title.trim() ||
-				!answer.body.trim()
-			)
-				throw new ConvexError('Resposta inválida.');
 			await ctx.db.insert('mobileEvents', {
 				owner,
 				text: `${row.title} · v${row.version} · ${summary[answer.decision]}`,
 			});
 			return id;
 		}
-		return append(ctx, owner, row.kind, row, answer);
+		return append(ctx, owner, row.kind, row, answer, 'user');
 	},
 });
 
@@ -176,7 +181,7 @@ export const publish = internalMutation({
 		if (!(await ctx.db.get(owner)) || !title.trim() || !body.trim()) throw stale();
 		const row = await versions(ctx, owner, kind).first();
 		if ((row?._id ?? null) !== previous) throw stale();
-		return append(ctx, owner, kind, row, { title, body, ...open });
+		return append(ctx, owner, kind, row, { title, body, ...open }, 'chief');
 	},
 });
 export const inbox = internalQuery({
