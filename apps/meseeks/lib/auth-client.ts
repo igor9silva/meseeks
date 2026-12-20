@@ -3,12 +3,14 @@ import { anonymousClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
 import { authBasePath } from 'lib/auth';
 
-export const authClient = createAuthClient({
+const authClient = createAuthClient({
 	basePath: authBasePath,
 	plugins: [convexClient(), anonymousClient()],
 });
 
 export const signIn = authClient.signIn;
+export const getSession = authClient.getSession;
+export const getConvexToken = authClient.convex.token;
 
 export async function signOutAndReload() {
 	//
