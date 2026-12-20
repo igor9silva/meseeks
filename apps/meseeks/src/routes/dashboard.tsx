@@ -7,7 +7,6 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import { Bookmark } from 'lucide-react';
 import { useState } from 'react';
-import { exampleChanges } from 'schemas/mobile';
 import { Catalog, InfoCard } from '~/components/mobile/Cards';
 import { SavedCard } from '~/components/mobile/SavedCard';
 import { Loading } from '~/components/Loading';
@@ -37,10 +36,7 @@ function Dashboard() {
 	const { items, events, through } = data;
 	const pending = items.filter((row) => row.decision === 'open').length;
 	return (
-		<Tabs
-			defaultValue="decisions"
-			className="mx-auto w-full max-w-2xl space-y-4 p-3 pb-8 sm:p-6 [overflow-wrap:anywhere]"
-		>
+		<Tabs defaultValue="decisions" className="w-full min-w-0 space-y-4 p-3 pb-8 sm:p-6 [overflow-wrap:anywhere]">
 			<div className="flex items-center justify-between">
 				<h1 className="text-2xl font-bold">Dashboard</h1>
 				<Badge variant="secondary">Simulation</Badge>
@@ -71,7 +67,7 @@ function Dashboard() {
 					<Card className="space-y-3 p-5">
 						<CardTitle>No requests yet</CardTitle>
 						<CardDescription>
-							Load two sample requests or wait for the Chief of Staff to send one.
+							Load two sample requests or publish one with the Preview account ID below.
 						</CardDescription>
 						<Button disabled={busy} onClick={() => run(() => seed({}))}>
 							Load examples
@@ -88,7 +84,7 @@ function Dashboard() {
 					<code className="select-all" data-owner={data.owner}>
 						{data.owner}
 					</code>
-					<p>Use fictional data only. No external actions are performed.</p>
+					<p>The Chief checks responses manually. Saving does not notify the chat or run external actions.</p>
 				</details>
 			</TabsContent>
 			<TabsContent value="changes" className="space-y-5">
@@ -114,7 +110,7 @@ function Dashboard() {
 									minute: '2-digit',
 								})}
 							</time>
-							<p>{e.card ? exampleChanges[e.card] : e.text}</p>
+							<p>{e.text}</p>
 						</div>
 						{e.card && <InfoCard kind={e.card} />}
 					</section>

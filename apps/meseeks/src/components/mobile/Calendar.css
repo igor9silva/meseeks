@@ -1,0 +1,26 @@
+/* Adapt to the width of each agenda, including side-by-side catalog previews. */
+.agenda-shell {
+	container-type: inline-size;
+}
+.agenda-shell .weekday {
+	display: none;
+}
+@container (max-width: 660px) {
+	.agenda-shell :is(table, tbody, tr, .weekday) {
+		display: block;
+	}
+	.agenda-shell :is(thead, td[data-empty='true']:not([aria-current])) {
+		display: none;
+	}
+	.agenda-shell td {
+		display: grid;
+		grid-template-columns: 5.4rem minmax(0, 1fr);
+		column-gap: 0.6rem;
+		align-items: start;
+	}
+}
+@media (pointer: coarse) {
+	.agenda-shell button {
+		min-height: 44px;
+	}
+}

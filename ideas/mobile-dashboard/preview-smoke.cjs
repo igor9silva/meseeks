@@ -52,13 +52,28 @@ async function test(engine) {
 		const viewport = page.locator('main > .overflow-auto');
 		const lastChange = page.getByRole('tabpanel').locator('section').last();
 		await page.locator('[data-kind=task-changes]').waitFor();
+		const calendar = page.locator('.agenda-shell');
+		assert.equal(await calendar.locator('tbody tr').count(), 5);
+		assert.equal(await calendar.locator('td').count(), 35);
+		assert.equal(await calendar.locator('td[aria-current=date] button').count(), 3);
+		assert.equal(await calendar.locator('td[data-empty=true]:visible').count(), 0);
+		assert.ok(await calendar.locator('.weekday:visible').first().isVisible());
+		await calendar.locator('button').first().click();
+		await calendar.getByText('Print shop', { exact: true }).waitFor();
 		await shot('before');
+		await calendar.locator('button').first().click();
+		assert.ok(await viewport.evaluate((el) => el.scrollWidth <= el.clientWidth));
+		const tasks = page.locator('[data-kind=task-changes]');
+		assert.ok((await tasks.innerText()).endsWith('Waiting for the print shop'));
+		await tasks.scrollIntoViewIfNeeded();
+		await shot('tasks');
+		await viewport.evaluate((el) => (el.scrollTop = 0));
 		const before = await viewport.evaluate((el) => ({
 			offset: el.scrollTop,
 			range: el.scrollHeight - el.clientHeight,
 		}));
 		assert.ok(before.range > 100, 'fixture must overflow');
-		for (let i = 0; i < 5; i++) {
+		for (let i = 0; i < 12; i++) {
 			await scroll(page, cdp);
 			await page.waitForTimeout(400);
 			if (await viewport.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 2)) break;
@@ -86,6 +101,47 @@ async function test(engine) {
 		await button('Compare').click();
 		assert.equal(await page.locator('#previews').getByText('Catalog example', { exact: true }).count(), 2);
 		await shot('catalog');
+		await button('Compare').click();
+		await page.getByRole('combobox', { name: 'Component' }).click();
+		await page.getByRole('option', { name: 'calendar' }).click();
+		await page.getByLabel('Value', { exact: true }).fill('Paper samples');
+		await calendar
+			.getByText(/Paper samples/)
+			.first()
+			.waitFor();
+		await shot('calendar-mobile');
+		const property = page.getByRole('combobox', { name: 'Property' });
+		await property.click();
+		await page.getByRole('option', { name: 'Today' }).click();
+		const value = page.getByRole('combobox', { name: 'Value' });
+		await value.click();
+		await page.getByRole('option', { name: 'Free day' }).click();
+		assert.ok(await calendar.locator('td[aria-current=date]').isVisible());
+		assert.equal(await calendar.locator('td[aria-current=date] button').count(), 0);
+		await value.click();
+		await page.getByRole('option', { name: 'Three events' }).click();
+		await page.setViewportSize({ width: 1440, height: 1100 });
+		await calendar.locator('thead').waitFor();
+		assert.equal(await calendar.locator('td:visible').count(), 35);
+		const width = await viewport.evaluate((el) => el.clientWidth);
+		const cardWidth = (await page.locator('#previews [data-kind=calendar]').boundingBox()).width;
+		console.log(engine.name(), { width, cardWidth });
+		assert.ok(width > 900 && cardWidth >= width - 50, 'dashboard should fill the PRO content area');
+		await shot('calendar-wide');
+		await button('Compare').click();
+		assert.equal(await page.locator('#previews [data-kind=calendar]').count(), 2);
+		assert.equal(
+			await page
+				.locator('#previews')
+				.getByText(/Paper samples/)
+				.count(),
+			2,
+		);
+		await page.setViewportSize({ width: 1060, height: 900 });
+		await calendar.locator('thead').waitFor({ state: 'hidden' });
+		assert.ok(await viewport.evaluate((el) => el.scrollWidth <= el.clientWidth));
+		await shot('calendar-compare');
+		await page.setViewportSize({ width: 393, height: 650 });
 		await tab(/Decisions 2/).click();
 		assert.ok(!(await page.locator('main').innerText()).includes('Catalog example'));
 		console.log(engine.name(), 'passed');
