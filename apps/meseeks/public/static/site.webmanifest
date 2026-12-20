@@ -12,25 +12,25 @@
   "background_color": "#09090B",
   "icons": [
     {
-      "src": "/static/logo-dark-512.png",
+      "src": "/static/logo-dark-512.png?faceta",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/static/logo-dark-512.png",
+      "src": "/static/logo-dark-512.png?faceta",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/logo-dark-192.png",
+      "src": "/static/logo-dark-192.png?faceta",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/static/logo-dark-192.png",
+      "src": "/static/logo-dark-192.png?faceta",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"

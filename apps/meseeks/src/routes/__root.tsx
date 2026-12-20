@@ -59,11 +59,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 			{ rel: 'stylesheet', href: appCss },
 
 			// Favicon
-			{ rel: 'icon', href: '/static/favicon-dark.ico', media: '(prefers-color-scheme: dark)' },
-			{ rel: 'icon', href: '/static/favicon-light.ico', media: '(prefers-color-scheme: light)' },
+			{ rel: 'icon', href: '/static/favicon-dark.ico?faceta', media: '(prefers-color-scheme: dark)' },
+			{ rel: 'icon', href: '/static/favicon-light.ico?faceta', media: '(prefers-color-scheme: light)' },
 
 			// Styling
-			{ rel: 'apple-touch-icon', sizes: '180x180', href: '/static/logo-dark-192.png' },
+			{ rel: 'apple-touch-icon', sizes: '180x180', href: '/static/apple-touch-icon.png' },
 		],
 	}),
 	component: RootComponent,
