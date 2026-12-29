@@ -100,7 +100,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 				<script dangerouslySetInnerHTML={{ __html: getThemeInitScript() }} />
 				<meta name="application-name" content={pwa.title} />
 				<meta name="apple-mobile-web-app-title" content={pwa.title} />
-				<link rel="manifest" href={pwa.manifestHref} />
+				{/* The protected Preview also requires a session for same-origin manifest requests. */}
+				<link key={pwa.manifestHref} rel="manifest" href={pwa.manifestHref} crossOrigin="use-credentials" />
 				<HeadContent />
 			</head>
 			<body>
@@ -114,6 +115,13 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 }
 
 function getPwaConfig(pathname: string) {
+	if (import.meta.env.VERCEL_ENV === 'preview' && (pathname === '/dashboard' || pathname === '/dashboard/')) {
+		return {
+			title: 'Dashboard',
+			manifestHref: '/static/dashboard.webmanifest',
+		};
+	}
+
 	if (pathname === '/translate') {
 		return {
 			title: 'Translate',

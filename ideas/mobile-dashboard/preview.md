@@ -2,6 +2,12 @@
 
 A rota `/dashboard` usa a sessão do PRO. O Preview é privado e requer acesso à Vercel. No teste, use **Continue anonymously** para criar uma conta fictícia. A conta pertence à sessão daquele navegador. Abra sempre o mesmo endereço da branch, sem navegação privada. Em **Chief of Staff connection**, copie o identificador da conta para o operador do teste.
 
+## Atalho no iPhone
+
+No Safari, abra `/dashboard` no endereço da branch. Depois de passar pelo login, confira que o painel carregou. Use **Compartilhar → Adicionar à Tela de Início** e confirme o nome **Dashboard**. Se houver a opção de abrir como app, deixe-a ligada. Abra o novo ícone e confira se volta a **Decisions**. Se já tinha um ícone que abria a página inicial do Meseeks, mantenha-o até verificar o novo.
+
+O atalho usa seu próprio manifesto e abre `/dashboard`. O Meseeks continua abrindo `/` e o Translate continua abrindo `/translate`. O atalho pode solicitar login novamente. Compare o identificador em **Chief of Staff connection** antes de esperar os mesmos cartões em duas sessões anônimas.
+
 ## Como o Chief recebe uma decisão
 
 O Convex do Preview mantém o estado entre turnos. A dashboard acompanha `mobile:panel` com a sessão do PRO. O chat do Chief não recebe notificações, nem há uma rotina instalada para consultar respostas no início de um turno. Para testar, o operador precisa executar os comandos abaixo com acesso ao projeto e o ID da conta de teste. O ID sozinho não concede acesso.

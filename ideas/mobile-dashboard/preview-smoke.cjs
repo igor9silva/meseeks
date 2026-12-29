@@ -5,6 +5,26 @@ const { chromium, webkit, devices } = require(process.env.PLAYWRIGHT || 'playwri
 const origin = 'http://localhost:4217';
 const evidence = process.env.EVIDENCE;
 
+async function checkHomeScreen(page, title, startUrl) {
+	const manifest = page.locator('head link[rel="manifest"]');
+	assert.equal(await manifest.count(), 1);
+	assert.equal(await manifest.getAttribute('crossorigin'), 'use-credentials');
+	assert.equal(await page.locator('meta[name="apple-mobile-web-app-title"]').getAttribute('content'), title);
+	const url = new URL(await manifest.getAttribute('href'), page.url());
+	assert.equal(url.origin, origin);
+	const response = await page.request.get(url.href);
+	assert.equal(response.status(), 200);
+	const app = await response.json();
+	assert.equal(app.short_name, title);
+	assert.equal(new URL(app.start_url, url).href, origin + startUrl);
+	if (startUrl === '/dashboard') {
+		assert.equal(app.id, '/dashboard');
+		assert.equal(app.display, 'standalone');
+		assert.equal(app.scope, '/dashboard');
+	}
+	return app.start_url;
+}
+
 async function scroll(page, cdp) {
 	if (!cdp) {
 		// Mobile WebKit in Playwright does not implement wheel or touch swipes.
@@ -39,9 +59,20 @@ async function test(engine) {
 	const tab = (name) => page.getByRole('tab', { name });
 	page.setDefaultTimeout(45000);
 	try {
+		await page.goto(origin + '/');
+		await checkHomeScreen(page, 'Meseeks', '/');
+		await page.goto(origin + '/translate');
+		await checkHomeScreen(page, 'Translate', '/translate');
 		await page.goto(origin + '/painel');
 		await page.waitForURL(origin + '/dashboard');
+		await button('Continue anonymously').waitFor();
+		const startUrl = await checkHomeScreen(page, 'Dashboard', '/dashboard');
 		await button('Continue anonymously').click();
+		await button('Load examples').waitFor();
+		await page.goto(origin + startUrl);
+		await button('Load examples').waitFor();
+		await checkHomeScreen(page, 'Dashboard', '/dashboard');
+		console.log(engine.name(), 'home screen routes passed');
 		await button('Load examples').click();
 		await tab(/Decisions 2/).waitFor();
 		const card = page.locator('[data-kind=thread-proposal]').first();
