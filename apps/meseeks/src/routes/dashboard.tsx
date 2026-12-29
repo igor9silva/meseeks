@@ -10,10 +10,20 @@ import { useState } from 'react';
 import { Catalog, InfoCard } from '~/components/mobile/Cards';
 import { SavedCard } from '~/components/mobile/SavedCard';
 import { Conversation } from '~/components/mobile/Conversation';
+import { DeviceAccess } from '~/components/mobile/DeviceAccess';
 import { Loading } from '~/components/Loading';
 
 export const Route = createFileRoute('/dashboard')({
-	component: () => (import.meta.env.VERCEL_ENV === 'preview' ? <Dashboard /> : <p>Only available in Preview.</p>),
+	component: () => {
+		if (import.meta.env.VERCEL_ENV !== 'preview') return <p>Only available in Preview.</p>;
+		return import.meta.env.VITE_PRIVATE_DASHBOARD === '1' ? (
+			<DeviceAccess>
+				<Dashboard />
+			</DeviceAccess>
+		) : (
+			<Dashboard />
+		);
+	},
 });
 
 function Dashboard() {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
 import { convexTest } from 'convex-test';
 import { userSchema } from 'schemas/userSchema';
 import { testEnvironment } from '../scripts/test-environment';
@@ -17,6 +17,7 @@ const previous = new Map(
 		'MOBILE_PRIVATE_OWNER',
 		'MOBILE_PRIVATE_SUBJECT',
 		'MOBILE_PRIVATE_GOOGLE_ID',
+		'MOBILE_PRIVATE_PAIRING',
 	].map((k) => [k, process.env[k]]),
 );
 beforeEach(() => {
@@ -29,6 +30,7 @@ beforeEach(() => {
 	delete process.env.MOBILE_PRIVATE_OWNER;
 	delete process.env.MOBILE_PRIVATE_SUBJECT;
 	delete process.env.MOBILE_PRIVATE_GOOGLE_ID;
+	delete process.env.MOBILE_PRIVATE_PAIRING;
 });
 afterEach(() => {
 	for (const [k, v] of previous) {
@@ -176,17 +178,18 @@ async function privateFixture(
 			});
 			const subject: string = authUser._id;
 			await ctx.db.patch(appUser, { authUserId: subject });
-			await ctx.runMutation(create, {
-				input: {
-					model: 'account',
-					data: {
-						...dates,
-						userId: subject,
-						providerId: config.provider ?? 'google',
-						accountId: appUser === owner ? '123456789012345678901' : 'test-' + appUser,
+			if (!config.anonymous)
+				await ctx.runMutation(create, {
+					input: {
+						model: 'account',
+						data: {
+							...dates,
+							userId: subject,
+							providerId: config.provider ?? 'google',
+							accountId: appUser === owner ? '123456789012345678901' : 'test-' + appUser,
+						},
 					},
-				},
-			});
+				});
 			return subject;
 		});
 	const subject = await createAccount(owner, options);
@@ -390,16 +393,36 @@ test('a valid verified account cannot override a conflicting cloud or environmen
 	}
 });
 
-function pinGoogle() {
+function enablePairing() {
 	delete process.env.MOBILE_PRIVATE_OWNER;
 	delete process.env.MOBILE_PRIVATE_SUBJECT;
-	process.env.MOBILE_PRIVATE_GOOGLE_ID = '123456789012345678901';
+	process.env.MOBILE_PRIVATE_PAIRING = '1';
 }
-test('one pinned Google account sees its own messages, replies and review receipts across devices', async () => {
-	const { t, login, owner, other, session, createAccount, ok } = await privateFixture();
-	pinGoogle();
+const anonymous = { anonymous: true, verified: false };
+test('two approved anonymous accounts share messages and reviews, even with separate sessions and no Google record', async () => {
+	const { t, login, owner, other, session, createAccount, ok } = await privateFixture(anonymous);
+	enablePairing();
 	const phone = await login();
-	const laptop = await login();
+	const second = await createAccount(other, anonymous);
+	const laptop = t.withIdentity({ subject: second, userId: other, sessionId: await session(second) });
+	const outsider = await login();
+	expect(await t.query(internal.mobile.pending, {})).toBeNull();
+	await expect(phone.query(api.mobile.panel, {})).rejects.toThrow();
+	expect(await phone.query(api.mobile.pairing, {})).toMatchObject({ status: 'new', id: null });
+	const firstId = await phone.mutation(api.mobile.requestPairing, {});
+	const otherId = await laptop.mutation(api.mobile.requestPairing, {});
+	expect(otherId).not.toBe(firstId);
+	expect(await phone.mutation(api.mobile.requestPairing, {})).toBe(firstId);
+	expect(await phone.query(api.mobile.pairing, {})).toMatchObject({ status: 'pending', id: firstId });
+	expect(await t.query(internal.mobile.pending, {})).toBeNull();
+	await t.mutation(internal.mobile.connect, { id: firstId });
+	await expect(t.mutation(internal.mobile.connect, { id: firstId })).rejects.toThrow();
+	expect(await phone.query(api.mobile.pairing, {})).toMatchObject({ status: 'connected' });
+	await expect(laptop.query(api.mobile.conversation, {})).rejects.toThrow();
+	await t.mutation(internal.mobile.connect, { id: otherId });
+	await outsider.mutation(api.mobile.requestPairing, {});
+	await expect(outsider.query(api.mobile.panel, {})).rejects.toThrow();
+	await expect(t.query(internal.mobile.inbox, { owner: other })).rejects.toThrow();
 	const args = { body: 'Check the meeting', nonce: 'client-key-1' };
 	const id = await phone.mutation(api.mobile.send, args);
 	expect(await phone.mutation(api.mobile.send, args)).toBe(id);
@@ -409,8 +432,6 @@ test('one pinned Google account sees its own messages, replies and review receip
 	expect(await laptop.query(api.mobile.conversation, {})).toMatchObject([
 		{ _id: id, body: args.body, stage: 'waiting' },
 	]);
-	const second = await createAccount(other);
-	const outsider = t.withIdentity({ subject: second, userId: other, sessionId: await session(second) });
 	await expect(outsider.query(api.mobile.conversation, {})).rejects.toThrow();
 	await expect(outsider.mutation(api.mobile.send, args)).rejects.toThrow();
 	await expect(t.query(api.mobile.conversation, {})).rejects.toThrow();
@@ -450,25 +471,108 @@ test('one pinned Google account sees its own messages, replies and review receip
 	expect((await phone.query(api.mobile.panel, {})).items[0].stage).toBe('done');
 });
 
-test('missing Google account, conflicting pins and simulation cannot receive private data', async () => {
+test('a disconnected device and a replacement login cannot reuse a previous approval', async () => {
+	const { t, login, owner } = await privateFixture(anonymous);
+	enablePairing();
+	const client = await login();
+	const id = await client.mutation(api.mobile.requestPairing, {});
+	await t.mutation(internal.mobile.connect, { id });
+	expect(await client.query(api.mobile.panel, {})).toMatchObject({ owner, simulation: false, through: 0, items: [] });
+	await expect((await login()).query(api.mobile.panel, {})).rejects.toThrow();
+	await t.mutation(internal.mobile.disconnect, { id });
+	await expect(client.query(api.mobile.conversation, {})).rejects.toThrow();
+	await expect(client.mutation(api.mobile.requestPairing, {})).rejects.toThrow();
+	await expect(t.mutation(internal.mobile.connect, { id })).rejects.toThrow();
+	expect(await client.query(api.mobile.pairing, {})).toMatchObject({ status: 'revoked' });
+});
+
+test('the 10-minute approval window and the underlying session are independently enforced', async () => {
+	const { t, session, subject, owner, login } = await privateFixture(anonymous);
+	enablePairing();
+	const client = t.withIdentity({ subject, userId: owner, sessionId: await session(subject, Date.now() + 3600000) });
+	const short = await login();
+	const id = await client.mutation(api.mobile.requestPairing, {});
+	const expiredSession = await short.mutation(api.mobile.requestPairing, {});
+	const now = Date.now();
+	try {
+		setSystemTime(now + 70000);
+		await expect(t.mutation(internal.mobile.connect, { id: expiredSession })).rejects.toThrow();
+		setSystemTime(now + 610000);
+		await expect(t.mutation(internal.mobile.connect, { id })).rejects.toThrow();
+		const retry = await client.mutation(api.mobile.requestPairing, {});
+		expect(retry).not.toBe(id);
+		await t.mutation(internal.mobile.connect, { id: retry });
+		setSystemTime(now + 3700000);
+		await expect(client.query(api.mobile.panel, {})).rejects.toThrow();
+	} finally {
+		setSystemTime();
+	}
+});
+
+test('changing the source account blocks an outstanding request and any previous access', async () => {
+	const { t, login, owner } = await privateFixture(anonymous);
+	enablePairing();
+	const first = await login();
+	const second = await login();
+	const id = await first.mutation(api.mobile.requestPairing, {});
+	await t.mutation(internal.mobile.connect, { id });
+	const pending = await second.mutation(api.mobile.requestPairing, {});
+	await t.run((ctx) => ctx.db.patch(owner, { authUserId: 'different' }));
+	await expect(t.mutation(internal.mobile.connect, { id: pending })).rejects.toThrow();
+	await expect(first.query(api.mobile.conversation, {})).rejects.toThrow();
+});
+
+test('verified Google, incorrect bridges, conflicting bindings and simulation cannot enroll devices', async () => {
 	const { t, login, owner } = await privateFixture();
 	const user = await login();
 	const args = { body: 'Hello', nonce: 'test-message' };
-	process.env.MOBILE_PRIVATE_GOOGLE_ID = '123456789012345678901';
+	process.env.MOBILE_PRIVATE_PAIRING = '1';
 	await expect(t.query(internal.mobile.pending, {})).rejects.toThrow();
-	pinGoogle();
-	process.env.MOBILE_PRIVATE_GOOGLE_ID = '123456789012345678902';
-	expect(await t.query(internal.mobile.pending, {})).toBeNull();
+	enablePairing();
+	await expect(user.mutation(api.mobile.requestPairing, {})).rejects.toThrow();
 	await expect(user.mutation(api.mobile.send, args)).rejects.toThrow();
 	await expect(t.query(internal.mobile.inbox, { owner })).rejects.toThrow();
 	await expect(t.mutation(internal.mobile.post, args)).rejects.toThrow();
-	process.env.MOBILE_PRIVATE_GOOGLE_ID = ' ';
-	await expect(t.query(internal.mobile.pending, {})).rejects.toThrow();
-	delete process.env.MOBILE_PRIVATE_GOOGLE_ID;
+	for (const [name, value] of Object.entries({
+		ENV_TYPE: 'production',
+		MOBILE_PRIVATE_GOOGLE_ID: '123456789012345678901',
+		MOBILE_PRIVATE_CLOUD: simulationCloud,
+		MOBILE_SIMULATION_CLOUD: privateCloud,
+		MOBILE_PRIVATE_PAIRING: '0',
+	})) {
+		const old = process.env[name];
+		process.env[name] = value;
+		await expect(t.query(internal.mobile.pending, {})).rejects.toThrow();
+		if (old === undefined) delete process.env[name];
+		else process.env[name] = old;
+	}
+	delete process.env.MOBILE_PRIVATE_PAIRING;
 	delete process.env.MOBILE_PRIVATE_CLOUD;
 	process.env.MOBILE_SIMULATION_CLOUD = simulationCloud;
 	process.env.CONVEX_CLOUD_URL = simulationCloud;
 	const sim = await setup();
+	await expect(sim.user.mutation(api.mobile.requestPairing, {})).rejects.toThrow();
 	await expect(sim.user.mutation(api.mobile.send, args)).rejects.toThrow();
 	await expect(sim.t.query(internal.mobile.pending, {})).rejects.toThrow();
+});
+
+test('paired Preview offers only anonymous login and keeps origin checks', async () => {
+	const { createAuthOptions } = await import('lib/authOptions');
+	const input = {
+		baseURL: testEnvironment.SITE_URL + '/api/auth',
+		siteUrl: testEnvironment.SITE_URL,
+		secret: testEnvironment.BETTER_AUTH_SECRET,
+		googleClientId: testEnvironment.AUTH_GOOGLE_ID,
+		googleClientSecret: testEnvironment.AUTH_GOOGLE_SECRET,
+		sessionDurationSeconds: 3600,
+		sessionUpdateAgeSeconds: 60,
+	};
+	const paired = createAuthOptions({ ...input, allowAnonymousSignIn: true, anonymousOnly: true });
+	expect(paired.socialProviders).toEqual({});
+	expect(paired.plugins.map((p) => p.id)).toContain('anonymous');
+	expect(paired.advanced.disableOriginCheck).toBe(false);
+	expect(paired.trustedOrigins).toEqual([testEnvironment.SITE_URL]);
+	const regular = createAuthOptions({ ...input, allowAnonymousSignIn: false });
+	expect(regular.socialProviders.google?.clientId).toBe(input.googleClientId);
+	expect(regular.plugins.map((p) => p.id)).not.toContain('anonymous');
 });

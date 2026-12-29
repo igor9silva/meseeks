@@ -8,8 +8,9 @@ const authErrorSearchSchema = z.object({
 	error: z.string().optional(),
 });
 
+const privatePreview = import.meta.env.VERCEL_ENV === 'preview' && import.meta.env.VITE_PRIVATE_DASHBOARD === '1';
 const allowAnonymousSignIn =
-	(import.meta.env.VERCEL_ENV === 'preview' && import.meta.env.VITE_PRIVATE_DASHBOARD !== '1') ||
+	import.meta.env.VERCEL_ENV === 'preview' ||
 	import.meta.env.VERCEL_ENV === 'development' ||
 	import.meta.env.VERCEL_ENV === '';
 
@@ -19,6 +20,7 @@ export function AccessDenied() {
 	const { pathname, hash, search } = useLocation();
 	const [isSigningIn, setIsSigningIn] = useState(false);
 	const [isSigningInAnonymously, setIsSigningInAnonymously] = useState(false);
+	const [anonymousError, setAnonymousError] = useState(false);
 	const authError = authErrorSearchSchema.parse(search).error;
 
 	const callbackUrl = useMemo(() => {
@@ -41,8 +43,7 @@ export function AccessDenied() {
 	const errorMessage = useMemo(() => {
 		//
 		if (!authError) return;
-		if (import.meta.env.VITE_PRIVATE_DASHBOARD === '1')
-			return 'Sign in with the Google account linked to this private dashboard.';
+		if (privatePreview) return 'Please try signing in anonymously again.';
 		if (authError === 'unable_to_create_user') return 'We could not create your account. Try again.';
 
 		return `Sign in failed: ${authError}`;
@@ -67,26 +68,32 @@ export function AccessDenied() {
 		//
 		setIsSigningInAnonymously(true);
 
-		await signIn
-			.anonymous()
-			.then(() => {
-				window.location.assign(callbackUrl);
-			})
-			.catch(() => {
-				setIsSigningInAnonymously(false);
-			});
+		setAnonymousError(false);
+		try {
+			const result = await signIn.anonymous();
+			if (result.error) throw result.error;
+			window.location.assign(callbackUrl);
+		} catch {
+			setAnonymousError(true);
+			setIsSigningInAnonymously(false);
+		}
 	};
 
 	return (
 		<div className="h-screen w-full flex flex-col items-center justify-center gap-4">
-			{import.meta.env.VITE_PRIVATE_DASHBOARD === '1' && (
-				<h1 className="text-xl font-semibold">Private dashboard</h1>
-			)}
+			{privatePreview && <h1 className="text-xl font-semibold">Private dashboard</h1>}
 			<div className="flex flex-wrap items-center justify-center gap-3">
-				<LoadingButton onClick={handleSignIn} loading={isSigningIn} loadingText="Redirecting...">
-					Continue with Google
-				</LoadingButton>
-				{errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
+				{!privatePreview && (
+					<LoadingButton onClick={handleSignIn} loading={isSigningIn} loadingText="Redirecting...">
+						Continue with Google
+					</LoadingButton>
+				)}
+				{anonymousError && (
+					<p role="alert" className="text-sm text-destructive">
+						Could not sign in. Try again.
+					</p>
+				)}
+				{!anonymousError && errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
 			</div>
 			{allowAnonymousSignIn && (
 				<div>

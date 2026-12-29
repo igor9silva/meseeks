@@ -13,7 +13,7 @@ import {
 	type Review,
 } from 'schemas/mobile';
 import { internalMutation, internalQuery, mutation, query, type QueryCtx, type MutationCtx } from './_generated/server';
-import { chiefRecipient, dashboardRecipient, operatorRecipient } from 'lib/mobileAccess';
+import { chiefRecipient, currentDevice, dashboardRecipient, operatorRecipient, verifyDevice } from 'lib/mobileAccess';
 
 type Recipient = Pick<Review, 'owner' | 'privateSubject'>;
 function belongsTo(row: Recipient | null, recipient: Recipient) {
@@ -75,6 +75,65 @@ async function append(
 	});
 	return id;
 }
+
+// A device ID only names a request. It cannot authorize itself or be
+// redeemed by a second browser. Approval is an internal operation.
+const windowMs = 10 * 60 * 1000;
+const deviceId = v.id('mobileDevices');
+export const pairing = query({
+	args: {},
+	returns: v.object({
+		status: v.union(v.literal('new'), v.literal('pending'), v.literal('connected'), v.literal('revoked')),
+		id: v.union(deviceId, v.null()),
+		expiresAt: v.number(),
+	}),
+	handler: async (ctx) => {
+		const { device } = await currentDevice(ctx);
+		return {
+			status: device?.status ?? ('new' as const),
+			id: device?._id ?? null,
+			expiresAt: device?.status === 'pending' ? device._creationTime + windowMs : 0,
+		};
+	},
+});
+
+export const requestPairing = mutation({
+	args: {},
+	returns: deviceId,
+	handler: async (ctx) => {
+		const { binding, device } = await currentDevice(ctx);
+		if (device?.status === 'revoked') throw new ConvexError('Sign in again to request access.');
+		if (device && (device.status === 'connected' || device._creationTime + windowMs > Date.now()))
+			return device._id;
+		return ctx.db.insert('mobileDevices', { ...binding, status: 'pending' });
+	},
+});
+
+export const connect = internalMutation({
+	args: { id: deviceId },
+	returns: v.null(),
+	handler: async (ctx, { id }) => {
+		const device = await ctx.db.get(id);
+		if (!device || device.status !== 'pending' || device._creationTime + windowMs <= Date.now())
+			throw new ConvexError('Request expired or unavailable.');
+		await verifyDevice(ctx, device);
+		if (!(await chiefRecipient(ctx))) {
+			await ctx.db.insert('mobileRoom', { owner: device.account, privateSubject: 'room-' + device.account });
+		}
+		await ctx.db.patch(id, { status: 'connected' });
+		return null;
+	},
+});
+
+export const disconnect = internalMutation({
+	args: { id: deviceId },
+	returns: v.null(),
+	handler: async (ctx, { id }) => {
+		await chiefRecipient(ctx);
+		await ctx.db.patch(id, { status: 'revoked' });
+		return null;
+	},
+});
 
 export const panel = query({
 	args: {},

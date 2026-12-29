@@ -1,6 +1,6 @@
 import { ConvexError } from 'convex/values';
 import { components } from 'convex/_generated/api';
-import type { Id } from 'convex/_generated/dataModel';
+import type { Doc, Id } from 'convex/_generated/dataModel';
 import type { QueryCtx } from 'convex/_generated/server';
 import { getCurrentUser } from 'convex/users.private';
 
@@ -14,27 +14,21 @@ function mobileMode() {
 	const target = process.env.MOBILE_PRIVATE_CLOUD;
 	const owner = process.env.MOBILE_PRIVATE_OWNER;
 	const subject = process.env.MOBILE_PRIVATE_SUBJECT;
-	const google = process.env.MOBILE_PRIVATE_GOOGLE_ID;
 	if (process.env.ENV_TYPE !== 'preview' || !cloud || !/^https:\/\/[a-z0-9.-]+$/.test(cloud)) throw denied();
-	if (
-		simulation === cloud &&
-		target === undefined &&
-		owner === undefined &&
-		subject === undefined &&
-		google === undefined
-	)
-		return 'simulation';
-	if (google !== undefined) {
+	if (process.env.MOBILE_PRIVATE_GOOGLE_ID !== undefined) throw denied();
+	if (process.env.MOBILE_PRIVATE_PAIRING !== undefined) {
 		if (
+			process.env.MOBILE_PRIVATE_PAIRING !== '1' ||
 			target !== cloud ||
 			simulation !== undefined ||
 			owner !== undefined ||
-			subject !== undefined ||
-			!/^[0-9]{10,40}$/.test(google)
+			subject !== undefined
 		)
 			throw denied();
-		return 'pinned';
+		return 'paired';
 	}
+	if (simulation === cloud && target === undefined && owner === undefined && subject === undefined)
+		return 'simulation';
 	if (
 		target === cloud &&
 		simulation === undefined &&
@@ -51,12 +45,10 @@ function mobileMode() {
 // Require both directions of the bridge and an actual verified provider account.
 // Operator functions use the same recipient check, without a browser session.
 async function privateRecipient(ctx: QueryCtx, owner: Id<'users'>) {
-	const google = mobileMode() === 'pinned' ? process.env.MOBILE_PRIVATE_GOOGLE_ID : undefined;
+	const subject = process.env.MOBILE_PRIVATE_SUBJECT;
+	if (!subject?.trim() || subject.trim() !== subject || process.env.MOBILE_PRIVATE_OWNER !== owner) throw denied();
 	const appUser = await ctx.db.get(owner);
-	const subject = appUser?.authUserId;
-	if (!appUser || appUser.isAnonymous !== false || !subject) throw denied();
-	if (!google && (process.env.MOBILE_PRIVATE_OWNER !== owner || process.env.MOBILE_PRIVATE_SUBJECT !== subject))
-		throw denied();
+	if (appUser?.authUserId !== subject || appUser.isAnonymous !== false) throw denied();
 	const find = components.betterAuth.adapter.findOne;
 	const authUser = await ctx.runQuery(find, {
 		model: 'user',
@@ -66,8 +58,7 @@ async function privateRecipient(ctx: QueryCtx, owner: Id<'users'>) {
 	if (
 		authUser?._id !== subject ||
 		authUser.userId !== owner ||
-		// Better Auth omits this field when the anonymous plugin is disabled.
-		(google ? authUser.isAnonymous === true : authUser.isAnonymous !== false) ||
+		authUser.isAnonymous !== false ||
 		authUser.emailVerified !== true
 	)
 		throw denied();
@@ -80,57 +71,90 @@ async function privateRecipient(ctx: QueryCtx, owner: Id<'users'>) {
 		select: ['providerId', 'userId', 'accountId'],
 	});
 	if (account?.userId !== subject || account.providerId !== 'google' || !account.accountId?.trim()) throw denied();
-	if (google && account.accountId !== google) throw denied();
 	return { owner, privateSubject: subject };
 }
 
+// Only the internal operator can create the shared destination. Its identity
+// survives sign-out, but every browser needs its own live session and approval.
+export async function chiefRecipient(ctx: QueryCtx) {
+	if (mobileMode() !== 'paired') throw denied();
+	const room = await ctx.db.query('mobileRoom').unique();
+	return room ? { owner: room.owner, privateSubject: room.privateSubject } : null;
+}
+
+type Binding = Pick<Doc<'mobileDevices'>, 'account' | 'subject' | 'sessionId'>;
+
+async function verifySession(ctx: QueryCtx, subject: string, sessionId: string) {
+	const session = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+		model: 'session',
+		where: [{ field: '_id', value: sessionId }],
+		select: ['_id', 'userId', 'expiresAt'],
+	});
+	if (session?._id !== sessionId || session.userId !== subject || !(session.expiresAt > Date.now())) throw denied();
+}
+
+export async function verifyDevice(ctx: QueryCtx, { account, subject, sessionId }: Binding) {
+	if (mobileMode() !== 'paired') throw denied();
+	await verifySession(ctx, subject, sessionId);
+	const user = await ctx.db.get(account);
+	if (user?.authUserId !== subject) throw denied();
+	const source = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+		model: 'user',
+		where: [{ field: '_id', value: subject }],
+		select: ['_id', 'userId', 'isAnonymous'],
+	});
+	if (source?._id !== subject || source.userId !== account || source.isAnonymous !== true) throw denied();
+}
+
+async function currentSession(ctx: QueryCtx, account: Id<'users'>) {
+	const identity = await ctx.auth.getUserIdentity();
+	if (
+		!identity ||
+		!identity.subject ||
+		(identity.userId !== undefined && identity.userId !== account) ||
+		typeof identity.sessionId !== 'string' ||
+		!identity.sessionId
+	)
+		throw denied();
+	return { account, subject: identity.subject, sessionId: identity.sessionId };
+}
+
+export async function currentDevice(ctx: QueryCtx) {
+	const binding = await currentSession(ctx, (await getCurrentUser(ctx, {}))._id);
+	await verifyDevice(ctx, binding);
+	const device = await ctx.db
+		.query('mobileDevices')
+		.withIndex('by_session', (q) => q.eq('sessionId', binding.sessionId))
+		.order('desc')
+		.first();
+	if (device && (device.account !== binding.account || device.subject !== binding.subject)) throw denied();
+	return { binding, device };
+}
+
 export async function operatorRecipient(ctx: QueryCtx, owner: Id<'users'>) {
-	if (mobileMode() === 'simulation') return { owner, privateSubject: undefined };
+	const mode = mobileMode();
+	if (mode === 'simulation') return { owner, privateSubject: undefined };
+	if (mode === 'paired') {
+		const recipient = await chiefRecipient(ctx);
+		if (!recipient || recipient.owner !== owner) throw denied();
+		return recipient;
+	}
 	return privateRecipient(ctx, owner);
 }
 
 export async function dashboardRecipient(ctx: QueryCtx) {
 	const mode = mobileMode();
+	if (mode === 'paired') {
+		const { device } = await currentDevice(ctx);
+		if (device?.status !== 'connected') throw denied();
+		const recipient = await chiefRecipient(ctx);
+		if (!recipient) throw denied();
+		return recipient;
+	}
 	const owner = (await getCurrentUser(ctx, {}))._id;
 	if (mode === 'simulation') return { owner, privateSubject: undefined };
-	const identity = await ctx.auth.getUserIdentity();
-	if (
-		!identity ||
-		(mode === 'private' && identity.subject !== process.env.MOBILE_PRIVATE_SUBJECT) ||
-		(identity.userId !== undefined && identity.userId !== owner) ||
-		typeof identity.sessionId !== 'string' ||
-		!identity.sessionId
-	)
-		throw denied();
-	const session = await ctx.runQuery(components.betterAuth.adapter.findOne, {
-		model: 'session',
-		where: [{ field: '_id', value: identity.sessionId }],
-		select: ['_id', 'userId', 'expiresAt'],
-	});
-	if (session?._id !== identity.sessionId || session.userId !== identity.subject || !(session.expiresAt > Date.now()))
-		throw denied();
-	const recipient = await privateRecipient(ctx, owner);
-	if (identity.subject !== recipient.privateSubject) throw denied();
-	return recipient;
-}
-
-// Only the operator can resolve the one configured Google subject to a PRO
-// account. A fresh deployment has no recipient until the first verified login.
-export async function chiefRecipient(ctx: QueryCtx) {
-	if (mobileMode() !== 'pinned') throw denied();
-	const account = await ctx.runQuery(components.betterAuth.adapter.findOne, {
-		model: 'account',
-		where: [
-			{ field: 'accountId', value: process.env.MOBILE_PRIVATE_GOOGLE_ID! },
-			{ field: 'providerId', value: 'google' },
-		],
-		select: ['userId'],
-	});
-	if (!account) return null;
-	const user = await ctx.db
-		.query('users')
-		.withIndex('authUserId', (q) => q.eq('authUserId', account.userId))
-		.unique();
-	if (!user) throw denied();
-	return privateRecipient(ctx, user._id);
+	const { subject, sessionId } = await currentSession(ctx, owner);
+	if (subject !== process.env.MOBILE_PRIVATE_SUBJECT) throw denied();
+	await verifySession(ctx, subject, sessionId);
+	return privateRecipient(ctx, owner);
 }

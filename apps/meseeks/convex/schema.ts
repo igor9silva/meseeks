@@ -17,6 +17,13 @@ import { userPreferencesSchema, userRequestSchema, userSchema } from 'schemas/us
 
 // oxfmt-ignore
 export default defineSchema({
+	mobileRoom: defineTable({ owner: v.id('users'), privateSubject: v.string() }),
+	mobileDevices: defineTable({
+		account: v.id('users'),
+		subject: v.string(),
+		sessionId: v.string(),
+		status: v.union(v.literal('pending'), v.literal('connected'), v.literal('revoked')),
+	}).index('by_session', ['sessionId']),
 	mobileMessages: defineTable(messageFields)
 		.index('by_recipient', ['owner', 'privateSubject'])
 		.index('by_nonce', ['owner', 'privateSubject', 'sender', 'nonce'])

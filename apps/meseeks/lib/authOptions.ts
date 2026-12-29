@@ -10,8 +10,8 @@ type CreateAuthOptionsArgs = {
 	secret: string;
 	googleClientId: string;
 	googleClientSecret: string;
-	googleSubject?: string;
 	allowAnonymousSignIn: boolean;
+	anonymousOnly?: boolean;
 	sessionDurationSeconds: number;
 	sessionUpdateAgeSeconds: number;
 	database?: DBAdapterInstance;
@@ -35,7 +35,7 @@ export function createAuthOptions(input: CreateAuthOptionsArgs) {
 			encryptOAuthTokens: true,
 		},
 		advanced: {
-			disableOriginCheck: input.allowAnonymousSignIn,
+			disableOriginCheck: input.allowAnonymousSignIn && !input.anonymousOnly,
 			cookies: {
 				convex_jwt: {
 					attributes: {
@@ -46,25 +46,14 @@ export function createAuthOptions(input: CreateAuthOptionsArgs) {
 				},
 			},
 		},
-		socialProviders: {
-			google: {
-				clientId: input.googleClientId,
-				clientSecret: input.googleClientSecret,
-				...(input.googleSubject !== undefined
-					? {
-							mapProfileToUser(profile: { sub: string; email_verified: boolean }) {
-								if (
-									!input.googleSubject ||
-									profile.sub !== input.googleSubject ||
-									!profile.email_verified
-								)
-									throw new Error('Account not authorized for this dashboard.');
-								return {};
-							},
-						}
-					: {}),
-			},
-		},
+		socialProviders: input.anonymousOnly
+			? {}
+			: {
+					google: {
+						clientId: input.googleClientId,
+						clientSecret: input.googleClientSecret,
+					},
+				},
 		plugins: [
 			...(input.allowAnonymousSignIn ? [anonymous()] : []),
 			convexPlugin({
