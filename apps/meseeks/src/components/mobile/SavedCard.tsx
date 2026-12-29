@@ -94,6 +94,7 @@ export function SavedCard({ row }: { row: Review }) {
 	return (
 		<section>
 			<ReviewCard
+				key={row.privateSubject ? row._id : undefined}
 				kind={row.kind}
 				data={row.privateSubject ? null : undefined}
 				answer={draft ?? row}

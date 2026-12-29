@@ -9,6 +9,7 @@ import { Bookmark } from 'lucide-react';
 import { useState } from 'react';
 import { Catalog, InfoCard } from '~/components/mobile/Cards';
 import { SavedCard } from '~/components/mobile/SavedCard';
+import { Conversation } from '~/components/mobile/Conversation';
 import { Loading } from '~/components/Loading';
 
 export const Route = createFileRoute('/dashboard')({
@@ -36,12 +37,20 @@ function Dashboard() {
 	const { items, events, through } = data;
 	const pending = items.filter((row) => row.decision === 'open').length;
 	return (
-		<Tabs defaultValue="decisions" className="w-full min-w-0 space-y-4 p-3 pb-8 sm:p-6 [overflow-wrap:anywhere]">
+		<Tabs
+			defaultValue={data.simulation ? 'decisions' : 'messages'}
+			className="w-full min-w-0 space-y-4 p-3 pb-8 sm:p-6 [overflow-wrap:anywhere]"
+		>
 			<div className="flex items-center justify-between">
 				<h1 className="text-2xl font-bold">Dashboard</h1>
 				<Badge variant="secondary">{data.simulation ? 'Simulation' : 'Private'}</Badge>
 			</div>
 			<TabsList aria-label="Dashboard" className="flex h-auto w-full">
+				{!data.simulation && (
+					<TabsTrigger className="min-h-10 flex-1 px-1" value="messages">
+						Messages
+					</TabsTrigger>
+				)}
 				<TabsTrigger className="min-h-10 flex-1 gap-1.5 px-1" value="decisions">
 					Decisions <span className="text-xs tabular-nums">{pending}</span>
 				</TabsTrigger>
@@ -52,9 +61,11 @@ function Dashboard() {
 						{data.truncated ? '+' : ''}
 					</span>
 				</TabsTrigger>
-				<TabsTrigger className="min-h-10 flex-1 px-1" value="catalog">
-					Catalog
-				</TabsTrigger>
+				{data.simulation && (
+					<TabsTrigger className="min-h-10 flex-1 px-1" value="catalog">
+						Catalog
+					</TabsTrigger>
+				)}
 			</TabsList>
 			{error && (
 				<p role="alert" className="text-sm text-destructive">
@@ -62,6 +73,11 @@ function Dashboard() {
 				</p>
 			)}
 			{/* Keep in-flight edits mounted when switching tabs. The PRO shell owns scrolling. */}
+			{!data.simulation && (
+				<TabsContent value="messages" forceMount className="data-[state=inactive]:hidden">
+					<Conversation key={data.owner} />
+				</TabsContent>
+			)}
 			<TabsContent value="decisions" forceMount className="space-y-4 data-[state=inactive]:hidden">
 				{!items.length && (
 					<Card className="space-y-3 p-5">
@@ -130,9 +146,11 @@ function Dashboard() {
 					</CardDescription>
 				)}
 			</TabsContent>
-			<TabsContent value="catalog" className="space-y-4">
-				<Catalog />
-			</TabsContent>
+			{data.simulation && (
+				<TabsContent value="catalog" className="space-y-4">
+					<Catalog />
+				</TabsContent>
+			)}
 		</Tabs>
 	);
 }

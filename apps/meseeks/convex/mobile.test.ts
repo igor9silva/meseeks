@@ -16,6 +16,7 @@ const previous = new Map(
 		'MOBILE_PRIVATE_CLOUD',
 		'MOBILE_PRIVATE_OWNER',
 		'MOBILE_PRIVATE_SUBJECT',
+		'MOBILE_PRIVATE_GOOGLE_ID',
 	].map((k) => [k, process.env[k]]),
 );
 beforeEach(() => {
@@ -27,6 +28,7 @@ beforeEach(() => {
 	delete process.env.MOBILE_PRIVATE_CLOUD;
 	delete process.env.MOBILE_PRIVATE_OWNER;
 	delete process.env.MOBILE_PRIVATE_SUBJECT;
+	delete process.env.MOBILE_PRIVATE_GOOGLE_ID;
 });
 afterEach(() => {
 	for (const [k, v] of previous) {
@@ -181,7 +183,7 @@ async function privateFixture(
 						...dates,
 						userId: subject,
 						providerId: config.provider ?? 'google',
-						accountId: 'test-' + appUser,
+						accountId: appUser === owner ? '123456789012345678901' : 'test-' + appUser,
 					},
 				},
 			});
@@ -386,4 +388,87 @@ test('a valid verified account cannot override a conflicting cloud or environmen
 		process.env.ENV_TYPE = type;
 		await deny();
 	}
+});
+
+function pinGoogle() {
+	delete process.env.MOBILE_PRIVATE_OWNER;
+	delete process.env.MOBILE_PRIVATE_SUBJECT;
+	process.env.MOBILE_PRIVATE_GOOGLE_ID = '123456789012345678901';
+}
+test('one pinned Google account sees its own messages, replies and review receipts across devices', async () => {
+	const { t, login, owner, other, session, createAccount, ok } = await privateFixture();
+	pinGoogle();
+	const phone = await login();
+	const laptop = await login();
+	const args = { body: 'Check the meeting', nonce: 'client-key-1' };
+	const id = await phone.mutation(api.mobile.send, args);
+	expect(await phone.mutation(api.mobile.send, args)).toBe(id);
+	await expect(laptop.mutation(api.mobile.send, { ...args, body: 'Wrong retry' })).rejects.toThrow();
+	await expect(laptop.mutation(api.mobile.send, { ...args, body: ' ' })).rejects.toThrow();
+	await expect(laptop.mutation(api.mobile.send, { ...args, body: 'X'.repeat(4001) })).rejects.toThrow();
+	expect(await laptop.query(api.mobile.conversation, {})).toMatchObject([
+		{ _id: id, body: args.body, stage: 'waiting' },
+	]);
+	const second = await createAccount(other);
+	const outsider = t.withIdentity({ subject: second, userId: other, sessionId: await session(second) });
+	await expect(outsider.query(api.mobile.conversation, {})).rejects.toThrow();
+	await expect(outsider.mutation(api.mobile.send, args)).rejects.toThrow();
+	await expect(t.query(api.mobile.conversation, {})).rejects.toThrow();
+	await expect(phone.mutation(api.mobile.loadExamples, {})).rejects.toThrow();
+	const reviewId = await t.mutation(internal.mobile.publish, {
+		owner,
+		previous: null,
+		kind: 'thread-proposal',
+		title: ok.title,
+		body: ok.body,
+	});
+	await laptop.mutation(api.mobile.respond, { ...ok, id: reviewId });
+	expect(await t.query(internal.mobile.pending, {})).toMatchObject({
+		owner,
+		messages: [{ _id: id, stage: 'waiting' }],
+		decisions: [{ _id: reviewId, decision: 'ok' }],
+	});
+	const reply = { id, body: 'Confirmed' };
+	await expect(t.mutation(internal.mobile.reply, reply)).rejects.toThrow();
+	await t.mutation(internal.mobile.acknowledge, { id });
+	await t.mutation(internal.mobile.acknowledge, { id });
+	expect(await t.query(internal.mobile.pending, {})).toMatchObject({ messages: [{ _id: id, stage: 'received' }] });
+	const replyId = await t.mutation(internal.mobile.reply, reply);
+	expect(await t.mutation(internal.mobile.reply, reply)).toBe(replyId);
+	await expect(t.mutation(internal.mobile.reply, { ...reply, body: 'Wrong reply' })).rejects.toThrow();
+	await expect(t.mutation(internal.mobile.acknowledge, { id: replyId })).rejects.toThrow();
+	await expect(t.mutation(internal.mobile.post, { ...args, nonce: 'reply-' + id })).rejects.toThrow();
+	for (const stage of ['received', 'running', 'done'] as const)
+		await t.mutation(internal.mobile.advance, { owner, id: reviewId, stage });
+	expect(await t.query(internal.mobile.pending, {})).toEqual({ owner, messages: [], decisions: [] });
+	const output = await phone.query(api.mobile.conversation, {});
+	expect(output).toMatchObject([
+		{ sender: 'chief', body: 'Confirmed' },
+		{ sender: 'user', stage: 'done' },
+	]);
+	expect(await laptop.query(api.mobile.conversation, { before: output[0]._creationTime })).toEqual([output[1]]);
+	expect((await phone.query(api.mobile.panel, {})).items[0].stage).toBe('done');
+});
+
+test('missing Google account, conflicting pins and simulation cannot receive private data', async () => {
+	const { t, login, owner } = await privateFixture();
+	const user = await login();
+	const args = { body: 'Hello', nonce: 'test-message' };
+	process.env.MOBILE_PRIVATE_GOOGLE_ID = '123456789012345678901';
+	await expect(t.query(internal.mobile.pending, {})).rejects.toThrow();
+	pinGoogle();
+	process.env.MOBILE_PRIVATE_GOOGLE_ID = '123456789012345678902';
+	expect(await t.query(internal.mobile.pending, {})).toBeNull();
+	await expect(user.mutation(api.mobile.send, args)).rejects.toThrow();
+	await expect(t.query(internal.mobile.inbox, { owner })).rejects.toThrow();
+	await expect(t.mutation(internal.mobile.post, args)).rejects.toThrow();
+	process.env.MOBILE_PRIVATE_GOOGLE_ID = ' ';
+	await expect(t.query(internal.mobile.pending, {})).rejects.toThrow();
+	delete process.env.MOBILE_PRIVATE_GOOGLE_ID;
+	delete process.env.MOBILE_PRIVATE_CLOUD;
+	process.env.MOBILE_SIMULATION_CLOUD = simulationCloud;
+	process.env.CONVEX_CLOUD_URL = simulationCloud;
+	const sim = await setup();
+	await expect(sim.user.mutation(api.mobile.send, args)).rejects.toThrow();
+	await expect(sim.t.query(internal.mobile.pending, {})).rejects.toThrow();
 });

@@ -9,7 +9,7 @@ const authErrorSearchSchema = z.object({
 });
 
 const allowAnonymousSignIn =
-	import.meta.env.VERCEL_ENV === 'preview' ||
+	(import.meta.env.VERCEL_ENV === 'preview' && import.meta.env.VITE_PRIVATE_DASHBOARD !== '1') ||
 	import.meta.env.VERCEL_ENV === 'development' ||
 	import.meta.env.VERCEL_ENV === '';
 
@@ -41,6 +41,8 @@ export function AccessDenied() {
 	const errorMessage = useMemo(() => {
 		//
 		if (!authError) return;
+		if (import.meta.env.VITE_PRIVATE_DASHBOARD === '1')
+			return 'Sign in with the Google account linked to this private dashboard.';
 		if (authError === 'unable_to_create_user') return 'We could not create your account. Try again.';
 
 		return `Sign in failed: ${authError}`;
@@ -77,6 +79,9 @@ export function AccessDenied() {
 
 	return (
 		<div className="h-screen w-full flex flex-col items-center justify-center gap-4">
+			{import.meta.env.VITE_PRIVATE_DASHBOARD === '1' && (
+				<h1 className="text-xl font-semibold">Private dashboard</h1>
+			)}
 			<div className="flex flex-wrap items-center justify-center gap-3">
 				<LoadingButton onClick={handleSignIn} loading={isSigningIn} loadingText="Redirecting...">
 					Continue with Google

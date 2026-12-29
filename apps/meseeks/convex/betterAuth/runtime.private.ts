@@ -16,6 +16,7 @@ export function createBetterAuth(ctx: GenericCtx<DataModel>) {
 			googleClientId: env.AUTH_GOOGLE_ID,
 			googleClientSecret: env.AUTH_GOOGLE_SECRET,
 			allowAnonymousSignIn: shouldAllowAnonymousSignIn(),
+			googleSubject: process.env.MOBILE_PRIVATE_GOOGLE_ID,
 			sessionDurationSeconds: Math.floor(env.JWT_SESSION_DURATION_MS / 1000),
 			sessionUpdateAgeSeconds: Math.floor(env.JWT_SESSION_UPDATE_AGE_MS / 1000),
 			database: betterAuthComponent.adapter(ctx),
@@ -25,5 +26,9 @@ export function createBetterAuth(ctx: GenericCtx<DataModel>) {
 
 function shouldAllowAnonymousSignIn() {
 	//
-	return env.ENV_TYPE !== 'production';
+	return (
+		env.ENV_TYPE !== 'production' &&
+		process.env.MOBILE_PRIVATE_CLOUD === undefined &&
+		process.env.MOBILE_PRIVATE_GOOGLE_ID === undefined
+	);
 }

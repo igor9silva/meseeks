@@ -177,6 +177,8 @@ export function ReviewCard({
 	status,
 }: CardProps) {
 	const [writing, setWriting] = useState(false);
+	const [draftComment, setDraftComment] = useState('');
+	const isPrivate = data === null;
 	const { title, body, comment, decision } = answer;
 	const thread = kind === 'thread-proposal';
 	function edit(patch: Partial<Answer>, now = false) {
@@ -251,10 +253,24 @@ export function ReviewCard({
 								</DialogContent>
 							</Dialog>
 						)}
-						{decision !== 'comment' && <p className="whitespace-pre-wrap leading-relaxed">{body}</p>}
+						{(isPrivate || decision !== 'comment') && (
+							<p className="whitespace-pre-wrap leading-relaxed">{body}</p>
+						)}
 					</>
 				)}
-				{(decision === 'comment' || writing) &&
+				{isPrivate && writing && decision === 'open' && (
+					<Textarea
+						aria-label="Comment"
+						maxLength={2000}
+						value={draftComment}
+						onChange={(e) => setDraftComment(e.target.value)}
+					/>
+				)}
+				{isPrivate && decision === 'comment' && (
+					<p className="whitespace-pre-wrap border-l-2 pl-3">{comment}</p>
+				)}
+				{!isPrivate &&
+					(decision === 'comment' || writing) &&
 					(save ? (
 						<Field
 							field="comment"
@@ -270,20 +286,41 @@ export function ReviewCard({
 				<CardFooter className="flex-wrap gap-2 p-4 pt-0">
 					{save && decision === 'open' && (
 						<div className="flex gap-2">
-							{!comment.trim() && (
+							{isPrivate && writing ? (
 								<Button
 									className="h-11"
-									disabled={!title.trim() || !body.trim()}
+									disabled={!draftComment.trim()}
 									onClick={() => {
+										edit({ decision: 'comment', comment: draftComment.trim() }, true);
 										setWriting(false);
-										edit({ decision: 'ok' }, true);
+										setDraftComment('');
 									}}
 								>
-									<Check />
-									OK
+									Send comment
 								</Button>
+							) : (
+								!comment.trim() && (
+									<Button
+										className="h-11"
+										disabled={!title.trim() || !body.trim()}
+										onClick={() => {
+											setWriting(false);
+											edit({ decision: 'ok' }, true);
+										}}
+									>
+										<Check />
+										OK
+									</Button>
+								)
 							)}
-							<Button variant="outline" className="h-11" onClick={() => setWriting(!writing)}>
+							<Button
+								variant="outline"
+								className="h-11"
+								onClick={() => {
+									setWriting(!writing);
+									setDraftComment('');
+								}}
+							>
 								{writing ? 'Cancel' : 'Comment'}
 							</Button>
 						</div>
@@ -295,7 +332,12 @@ export function ReviewCard({
 									role="status"
 									className={stage === 'failed' ? 'text-destructive' : undefined}
 								>
-									{decision === 'ok' ? '✓ OK' : 'Comment'} · {stages[stage]}
+									{decision === 'ok' ? '✓ OK' : 'Comment'} ·{' '}
+									{data === null && stage === 'done'
+										? 'Completed'
+										: data === null && stage === 'failed'
+											? 'Failed'
+											: stages[stage]}
 								</CardDescription>
 								{save && (
 									<Button

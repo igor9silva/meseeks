@@ -47,3 +47,14 @@ export const exampleChanges = {
 	'task-changes': 'The cover deadline changed and a new task was added.',
 	'calendar': 'Paper selection moved to 11:30.',
 };
+
+export const messageFields = {
+	owner: v.id('users'),
+	privateSubject: v.string(),
+	sender: v.union(v.literal('user'), v.literal('chief')),
+	nonce: v.string(),
+	body: v.string(),
+	stage: v.union(v.literal('waiting'), v.literal('received'), v.literal('done')),
+};
+export const message = v.object({ ...messageFields, _id: v.id('mobileMessages'), _creationTime: v.number() });
+export type Message = Infer<typeof message>;

@@ -10,6 +10,7 @@ type CreateAuthOptionsArgs = {
 	secret: string;
 	googleClientId: string;
 	googleClientSecret: string;
+	googleSubject?: string;
 	allowAnonymousSignIn: boolean;
 	sessionDurationSeconds: number;
 	sessionUpdateAgeSeconds: number;
@@ -49,6 +50,19 @@ export function createAuthOptions(input: CreateAuthOptionsArgs) {
 			google: {
 				clientId: input.googleClientId,
 				clientSecret: input.googleClientSecret,
+				...(input.googleSubject !== undefined
+					? {
+							mapProfileToUser(profile: { sub: string; email_verified: boolean }) {
+								if (
+									!input.googleSubject ||
+									profile.sub !== input.googleSubject ||
+									!profile.email_verified
+								)
+									throw new Error('Account not authorized for this dashboard.');
+								return {};
+							},
+						}
+					: {}),
 			},
 		},
 		plugins: [

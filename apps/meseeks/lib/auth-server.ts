@@ -11,7 +11,10 @@ const authServerEnv = z
 		convexUrl: import.meta.env.VITE_CONVEX_URL,
 		// the convex site url is server-only because this proxy forwards auth http
 		// requests to the convex .site endpoint.
-		convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL,
+		convexSiteUrl:
+			import.meta.env.VITE_PRIVATE_DASHBOARD === '1'
+				? import.meta.env.VITE_CONVEX_URL?.replace(/\.convex\.cloud$/, '.convex.site')
+				: import.meta.env.VITE_CONVEX_SITE_URL,
 	});
 
 const authServer = convexBetterAuthReactStart({

@@ -70,3 +70,17 @@ test('rejects local production deploys and production deploys from other branche
 		expect(result.error).toContain('Production deploys run only from main in the Vercel pipeline.');
 	}
 });
+
+test('the dashboard branch uses only the dedicated Preview and skips fixture seeding', () => {
+	const result = runDeploy({
+		VERCEL_GIT_COMMIT_REF: 'painel-iphone-local',
+		CONVEX_PREVIEW_RUN: 'internal.seed._all',
+	});
+	expect(result.status).toBe(0);
+	expect(result.commands).toEqual([
+		'convex deploy --preview-name painel-iphone-local-privado --codegen disable --cmd bun run build',
+	]);
+	const collision = runDeploy({ VERCEL_GIT_COMMIT_REF: 'painel-iphone-local-privado' });
+	expect(collision.commands).toEqual([]);
+	expect(collision.status).toBe(1);
+});

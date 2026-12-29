@@ -14,9 +14,27 @@ function mobileMode() {
 	const target = process.env.MOBILE_PRIVATE_CLOUD;
 	const owner = process.env.MOBILE_PRIVATE_OWNER;
 	const subject = process.env.MOBILE_PRIVATE_SUBJECT;
+	const google = process.env.MOBILE_PRIVATE_GOOGLE_ID;
 	if (process.env.ENV_TYPE !== 'preview' || !cloud || !/^https:\/\/[a-z0-9.-]+$/.test(cloud)) throw denied();
-	if (simulation === cloud && target === undefined && owner === undefined && subject === undefined)
+	if (
+		simulation === cloud &&
+		target === undefined &&
+		owner === undefined &&
+		subject === undefined &&
+		google === undefined
+	)
 		return 'simulation';
+	if (google !== undefined) {
+		if (
+			target !== cloud ||
+			simulation !== undefined ||
+			owner !== undefined ||
+			subject !== undefined ||
+			!/^[0-9]{10,40}$/.test(google)
+		)
+			throw denied();
+		return 'pinned';
+	}
 	if (
 		target === cloud &&
 		simulation === undefined &&
@@ -33,10 +51,12 @@ function mobileMode() {
 // Require both directions of the bridge and an actual verified provider account.
 // Operator functions use the same recipient check, without a browser session.
 async function privateRecipient(ctx: QueryCtx, owner: Id<'users'>) {
-	const subject = process.env.MOBILE_PRIVATE_SUBJECT;
-	if (!subject?.trim() || subject.trim() !== subject || process.env.MOBILE_PRIVATE_OWNER !== owner) throw denied();
+	const google = mobileMode() === 'pinned' ? process.env.MOBILE_PRIVATE_GOOGLE_ID : undefined;
 	const appUser = await ctx.db.get(owner);
-	if (appUser?.authUserId !== subject || appUser.isAnonymous !== false) throw denied();
+	const subject = appUser?.authUserId;
+	if (!appUser || appUser.isAnonymous !== false || !subject) throw denied();
+	if (!google && (process.env.MOBILE_PRIVATE_OWNER !== owner || process.env.MOBILE_PRIVATE_SUBJECT !== subject))
+		throw denied();
 	const find = components.betterAuth.adapter.findOne;
 	const authUser = await ctx.runQuery(find, {
 		model: 'user',
@@ -46,7 +66,8 @@ async function privateRecipient(ctx: QueryCtx, owner: Id<'users'>) {
 	if (
 		authUser?._id !== subject ||
 		authUser.userId !== owner ||
-		authUser.isAnonymous !== false ||
+		// Better Auth omits this field when the anonymous plugin is disabled.
+		(google ? authUser.isAnonymous === true : authUser.isAnonymous !== false) ||
 		authUser.emailVerified !== true
 	)
 		throw denied();
@@ -59,6 +80,7 @@ async function privateRecipient(ctx: QueryCtx, owner: Id<'users'>) {
 		select: ['providerId', 'userId', 'accountId'],
 	});
 	if (account?.userId !== subject || account.providerId !== 'google' || !account.accountId?.trim()) throw denied();
+	if (google && account.accountId !== google) throw denied();
 	return { owner, privateSubject: subject };
 }
 
@@ -74,7 +96,7 @@ export async function dashboardRecipient(ctx: QueryCtx) {
 	const identity = await ctx.auth.getUserIdentity();
 	if (
 		!identity ||
-		identity.subject !== process.env.MOBILE_PRIVATE_SUBJECT ||
+		(mode === 'private' && identity.subject !== process.env.MOBILE_PRIVATE_SUBJECT) ||
 		(identity.userId !== undefined && identity.userId !== owner) ||
 		typeof identity.sessionId !== 'string' ||
 		!identity.sessionId
@@ -87,5 +109,28 @@ export async function dashboardRecipient(ctx: QueryCtx) {
 	});
 	if (session?._id !== identity.sessionId || session.userId !== identity.subject || !(session.expiresAt > Date.now()))
 		throw denied();
-	return privateRecipient(ctx, owner);
+	const recipient = await privateRecipient(ctx, owner);
+	if (identity.subject !== recipient.privateSubject) throw denied();
+	return recipient;
+}
+
+// Only the operator can resolve the one configured Google subject to a PRO
+// account. A fresh deployment has no recipient until the first verified login.
+export async function chiefRecipient(ctx: QueryCtx) {
+	if (mobileMode() !== 'pinned') throw denied();
+	const account = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+		model: 'account',
+		where: [
+			{ field: 'accountId', value: process.env.MOBILE_PRIVATE_GOOGLE_ID! },
+			{ field: 'providerId', value: 'google' },
+		],
+		select: ['userId'],
+	});
+	if (!account) return null;
+	const user = await ctx.db
+		.query('users')
+		.withIndex('authUserId', (q) => q.eq('authUserId', account.userId))
+		.unique();
+	if (!user) throw denied();
+	return privateRecipient(ctx, user._id);
 }

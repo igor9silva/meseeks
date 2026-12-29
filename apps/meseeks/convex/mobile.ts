@@ -2,6 +2,8 @@ import { v, ConvexError } from 'convex/values';
 import {
 	change,
 	decision,
+	message,
+	type Message,
 	exampleChanges,
 	examples,
 	kind,
@@ -11,7 +13,7 @@ import {
 	type Review,
 } from 'schemas/mobile';
 import { internalMutation, internalQuery, mutation, query, type QueryCtx, type MutationCtx } from './_generated/server';
-import { dashboardRecipient, operatorRecipient } from 'lib/mobileAccess';
+import { chiefRecipient, dashboardRecipient, operatorRecipient } from 'lib/mobileAccess';
 
 type Recipient = Pick<Review, 'owner' | 'privateSubject'>;
 function belongsTo(row: Recipient | null, recipient: Recipient) {
@@ -220,8 +222,8 @@ export const inbox = internalQuery({
 const next = {
 	received: { from: ['waiting'], label: 'Received by the Chief of Staff' },
 	running: { from: ['received', 'failed'], label: 'In progress' },
-	failed: { from: ['running'], label: 'Simulated failure' },
-	done: { from: ['running'], label: 'Simulation complete' },
+	failed: { from: ['running'], label: 'Failed' },
+	done: { from: ['running'], label: 'Completed' },
 };
 export const advance = internalMutation({
 	args: {
@@ -248,5 +250,132 @@ export const advance = internalMutation({
 			text: `${row.title} · v${row.version} · ${next[stage].label}`,
 		});
 		return null;
+	},
+});
+
+type PrivateRecipient = Pick<Message, 'owner' | 'privateSubject'>;
+function requirePrivate(recipient: Recipient | null): PrivateRecipient {
+	if (!recipient?.privateSubject) throw new ConvexError('Sign in to the private dashboard first.');
+	return { owner: recipient.owner, privateSubject: recipient.privateSubject };
+}
+const textRequest = { nonce: v.string(), body: v.string() };
+async function writeMessage(
+	ctx: MutationCtx,
+	recipient: PrivateRecipient,
+	sender: Message['sender'],
+	input: { nonce: string; body: string },
+) {
+	const body = input.body.trim();
+	const nonce = input.nonce;
+	if (!body || body.length > 4000 || !/^[\w.-]{8,100}$/.test(nonce)) throw new ConvexError('Invalid message.');
+	const previous = await ctx.db
+		.query('mobileMessages')
+		.withIndex('by_nonce', (q) =>
+			q
+				.eq('owner', recipient.owner)
+				.eq('privateSubject', recipient.privateSubject)
+				.eq('sender', sender)
+				.eq('nonce', nonce),
+		)
+		.unique();
+	if (previous) {
+		if (previous.body !== body) throw new ConvexError('Message already exists.');
+		return previous._id;
+	}
+	return ctx.db.insert('mobileMessages', {
+		...recipient,
+		sender,
+		nonce,
+		body,
+		stage: sender === 'user' ? 'waiting' : 'done',
+	});
+}
+
+export const conversation = query({
+	args: { before: v.optional(v.number()) },
+	returns: v.array(message),
+	handler: async (ctx, { before }) => {
+		const r = requirePrivate(await dashboardRecipient(ctx));
+		return ctx.db
+			.query('mobileMessages')
+			.withIndex('by_recipient', (q) => {
+				const range = q.eq('owner', r.owner).eq('privateSubject', r.privateSubject);
+				return before === undefined ? range : range.lt('_creationTime', before);
+			})
+			.order('desc')
+			.take(50);
+	},
+});
+
+export const send = mutation({
+	args: textRequest,
+	returns: v.id('mobileMessages'),
+	handler: async (ctx, args) => writeMessage(ctx, requirePrivate(await dashboardRecipient(ctx)), 'user', args),
+});
+
+// A read does not acknowledge delivery. If the check-in fails after a receipt,
+// the item remains visible to the next check-in until explicitly completed.
+export const pending = internalQuery({
+	args: {},
+	returns: v.union(
+		v.null(),
+		v.object({
+			owner: v.id('users'),
+			messages: v.array(message),
+			decisions: v.array(review),
+		}),
+	),
+	handler: async (ctx) => {
+		const r = await chiefRecipient(ctx);
+		if (!r) return null;
+		const read = (stage: 'waiting' | 'received') =>
+			ctx.db
+				.query('mobileMessages')
+				.withIndex('by_stage', (q) =>
+					q.eq('owner', r.owner).eq('privateSubject', r.privateSubject).eq('stage', stage),
+				)
+				.take(25);
+		const [waiting, received, reviews] = await Promise.all([read('waiting'), read('received'), current(ctx, r)]);
+		return {
+			owner: r.owner,
+			messages: [...waiting, ...received].sort((a, b) => a._creationTime - b._creationTime),
+			decisions: reviews.filter((row) => row.decision !== 'open' && row.stage !== 'done'),
+		};
+	},
+});
+
+export const acknowledge = internalMutation({
+	args: { id: v.id('mobileMessages') },
+	returns: v.null(),
+	handler: async (ctx, { id }) => {
+		const recipient = requirePrivate(await chiefRecipient(ctx));
+		const row = await ctx.db.get(id);
+		if (!row || row.sender !== 'user' || !belongsTo(row, recipient)) throw stale();
+		if (row.stage === 'waiting') await ctx.db.patch(id, { stage: 'received' });
+		return null;
+	},
+});
+
+// A reply and its receipt land atomically. Retrying targets the same source
+// message and cannot mark an unrelated message as answered.
+export const reply = internalMutation({
+	args: { id: v.id('mobileMessages'), body: v.string() },
+	returns: v.id('mobileMessages'),
+	handler: async (ctx, { id, body }) => {
+		const recipient = requirePrivate(await chiefRecipient(ctx));
+		const row = await ctx.db.get(id);
+		if (!row || row.sender !== 'user' || row.stage === 'waiting' || !belongsTo(row, recipient)) throw stale();
+		const reply = await writeMessage(ctx, recipient, 'chief', { nonce: 'reply-' + id, body });
+		if (row.stage !== 'done') await ctx.db.patch(id, { stage: 'done' });
+		return reply;
+	},
+});
+
+export const post = internalMutation({
+	args: textRequest,
+	returns: v.id('mobileMessages'),
+	handler: async (ctx, args) => {
+		if (args.nonce.startsWith('reply-')) throw new ConvexError('Reserved message key.');
+		return writeMessage(ctx, requirePrivate(await chiefRecipient(ctx)), 'chief', args);
 	},
 });

@@ -5,12 +5,17 @@ function main() {
 	assertAppRoot();
 
 	if (process.env.VERCEL_ENV === 'preview') {
-		const previewName = getPreviewName(process.argv.slice(2));
+		const branch = getPreviewName(process.argv.slice(2));
+		const privateName = 'painel-iphone-local-privado';
+		const privateBuild = process.env.VERCEL === '1' && process.env.VERCEL_GIT_COMMIT_REF === 'painel-iphone-local';
+		if (branch === privateName || (privateBuild && branch !== process.env.VERCEL_GIT_COMMIT_REF))
+			throw new Error('Reserved private Preview.');
+		const previewName = privateBuild ? privateName : branch;
 		const args = ['deploy', '--preview-name', previewName, '--codegen', 'disable', '--cmd', 'bun run build'];
-		const previewRun = getPreviewRun();
+		const previewRun = privateBuild ? undefined : getPreviewRun();
 		if (previewRun) args.push('--preview-run', previewRun);
 
-		runConvexDeploy(args);
+		runConvexDeploy(args, privateBuild ? { env: { ...process.env, VITE_PRIVATE_DASHBOARD: '1' } } : {});
 		return;
 	}
 
