@@ -39,9 +39,9 @@ export function createAuthOptions(input: CreateAuthOptionsArgs) {
 			cookies: {
 				convex_jwt: {
 					attributes: {
-						// the custom convex auth bridge reads this jwt on reload so we can
-						// skip better auth startup session requests in the normal case.
-						httpOnly: false,
+						// The private Preview uses the session-aware provider. The
+						// regular app still uses its cookie-backed startup path.
+						httpOnly: input.anonymousOnly === true,
 					},
 				},
 			},

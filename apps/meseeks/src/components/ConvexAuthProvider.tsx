@@ -2,7 +2,8 @@ import { ConvexProviderWithAuth, type ConvexReactClient } from 'convex/react';
 import { convexJwtCookieNames } from 'lib/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
-import { getConvexToken } from 'lib/auth-client';
+import { authClient, getConvexToken } from 'lib/auth-client';
+import { ConvexBetterAuthProvider } from '@convex-dev/better-auth/react';
 
 const tokenRefreshLeewaySeconds = 60;
 const tokenRefreshLeadMs = 1000 * 60 * 60 * 24 * 3; // 3 day
@@ -11,7 +12,15 @@ const jwtPayloadSchema = z.object({
 });
 
 export function ConvexAuthProvider({ children, client }: { children: React.ReactNode; client: ConvexReactClient }) {
-	//
+	// The private Preview uses the established Better Auth session. A new
+	// anonymous login clears the old JWT cookie before the first token exchange.
+	if (import.meta.env.VERCEL_ENV === 'preview' && import.meta.env.VITE_PRIVATE_DASHBOARD === '1') {
+		return (
+			<ConvexBetterAuthProvider client={client} authClient={authClient}>
+				{children}
+			</ConvexBetterAuthProvider>
+		);
+	}
 	return (
 		<ConvexProviderWithAuth client={client} useAuth={useCookieBackedConvexAuth}>
 			{children}

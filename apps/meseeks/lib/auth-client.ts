@@ -3,7 +3,7 @@ import { anonymousClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
 import { authBasePath } from 'lib/auth';
 
-const authClient = createAuthClient({
+export const authClient = createAuthClient({
 	basePath: authBasePath,
 	plugins: [convexClient(), anonymousClient()],
 });

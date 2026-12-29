@@ -571,8 +571,10 @@ test('paired Preview offers only anonymous login and keeps origin checks', async
 	expect(paired.socialProviders).toEqual({});
 	expect(paired.plugins.map((p) => p.id)).toContain('anonymous');
 	expect(paired.advanced.disableOriginCheck).toBe(false);
+	expect(paired.advanced.cookies.convex_jwt.attributes.httpOnly).toBe(true);
 	expect(paired.trustedOrigins).toEqual([testEnvironment.SITE_URL]);
 	const regular = createAuthOptions({ ...input, allowAnonymousSignIn: false });
 	expect(regular.socialProviders.google?.clientId).toBe(input.googleClientId);
+	expect(regular.advanced.cookies.convex_jwt.attributes.httpOnly).toBe(false);
 	expect(regular.plugins.map((p) => p.id)).not.toContain('anonymous');
 });
