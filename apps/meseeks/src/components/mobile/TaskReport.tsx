@@ -2,7 +2,7 @@ import { cn } from '@reactor/ui/lib/utils';
 
 const priorities = {
 	'🔴': ['bg-red-500', 'Alta'],
-	'🟠': ['bg-orange-500', 'Média'],
+	'🟡': ['bg-yellow-400', 'Média'],
 	'🔵': ['bg-blue-500', 'Baixa'],
 	'⚪': ['bg-zinc-400', 'Sem prioridade'],
 };
@@ -23,7 +23,7 @@ export function readReport(body: string) {
 		}
 		const group = groups.at(-1);
 		const match =
-			/^(🔴|🟠|🔵|⚪) \[(.+)\]\((https:\/\/ticktick\.com\/webapp\/#p\/[a-z0-9]+\/tasks\/[a-z0-9]+)\) · (.+?) — (.+)$/u.exec(
+			/^(🔴|🟡|🔵|⚪) \[(.+)\]\((https:\/\/ticktick\.com\/webapp\/#p\/[a-z0-9]+\/tasks\/[a-z0-9]+)\) · (.+?) — (.+)$/u.exec(
 				line,
 			);
 		if (!group || !match) return;

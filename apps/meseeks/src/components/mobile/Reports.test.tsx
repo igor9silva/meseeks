@@ -36,7 +36,7 @@ test('reports preserve ownership, titles, priority, and date without turning inp
 	const report = [
 		'TickTick · 01/01',
 		'## Owner',
-		'🟠 [Check proofs](' + url + ') · Studio · 03/01 — Date changed.',
+		'🟡 [Check proofs](' + url + ') · Studio · 03/01 — Date changed.',
 		'## Following',
 		'🔵 [Print](' + url + 'b) · Studio · 07/01 — Added.',
 	].join('\n');

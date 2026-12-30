@@ -42,12 +42,12 @@ Minha sugestão
 Marcar como lido e arquivar.
 ```
 
-Para publicar alterações verificadas, use `mobile:post` com `nonce` começando por `task-changes.` e uma chave estável por edição. Um envio gera uma mensagem e uma entrada em Changes. Não marcar como visto pelo usuário. Use um grupo por responsável e uma tarefa por linha. Prioridades 🔴, 🟠, 🔵 e ⚪. Preserve o título literal. Divida por grupos ou partes completas antes de 4.000 caracteres.
+Para publicar alterações verificadas, use `mobile:post` com `nonce` começando por `task-changes.` e uma chave estável por edição. Um envio gera uma mensagem e uma entrada em Changes. Não marcar como visto pelo usuário. Use um grupo por responsável e uma tarefa por linha. Prioridades 🔴, 🟡, 🔵 e ⚪. Preserve o título literal. Divida por grupos ou partes completas antes de 4.000 caracteres.
 
 ```text
 TickTick · 01/01
 ## Responsável
-🟠 [Conferir prova](https://ticktick.com/webapp/#p/inbox123/tasks/abc123) · Estúdio · 03/01 — Data atualizada.
+🟡 [Conferir prova](https://ticktick.com/webapp/#p/inbox123/tasks/abc123) · Estúdio · 03/01 — Data atualizada.
 ## Em acompanhamento
 🔵 [Impressão](https://ticktick.com/webapp/#p/inbox123/tasks/abc124) · Estúdio · Sem data — Orçamento registrado.
 ```
