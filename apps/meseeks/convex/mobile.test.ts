@@ -537,7 +537,28 @@ test('two approved anonymous accounts share messages and reviews, even with sepa
 		{ sender: 'user', stage: 'done' },
 	]);
 	expect(await laptop.query(api.mobile.conversation, { before: output[0]._creationTime })).toEqual([output[1]]);
-	expect((await phone.query(api.mobile.panel, {})).items[0].stage).toBe('done');
+	const panel = await phone.query(api.mobile.panel, {});
+	expect(panel.items[0].stage).toBe('done');
+	const [latest, previous] = panel.events;
+	await phone.mutation(api.mobile.mark, { id: latest._id, expectedThrough: 0 });
+	const move = { id: previous._id, expectedThrough: latest._creationTime };
+	expect((await laptop.query(api.mobile.panel, {})).through).toBe(move.expectedThrough);
+	await laptop.mutation(api.mobile.mark, move);
+	await laptop.mutation(api.mobile.mark, move);
+	expect(await phone.query(api.mobile.panel, {})).toMatchObject({
+		through: previous._creationTime,
+		events: [latest],
+		items: panel.items,
+	});
+	await expect(
+		phone.mutation(api.mobile.mark, { id: null, expectedThrough: latest._creationTime }),
+	).rejects.toThrow();
+	await expect(
+		outsider.mutation(api.mobile.mark, { id: null, expectedThrough: previous._creationTime }),
+	).rejects.toThrow();
+	expect((await laptop.query(api.mobile.panel, {})).through).toBe(previous._creationTime);
+	await phone.mutation(api.mobile.mark, { id: null, expectedThrough: previous._creationTime });
+	expect(await laptop.query(api.mobile.panel, {})).toEqual(panel);
 });
 
 test('a disconnected device and a replacement login cannot reuse a previous approval', async () => {
@@ -675,13 +696,16 @@ test('reading pages never moves the marker and a mark never removes changes, eve
 	await user.mutation(api.mobile.mark, { id: older.page[0]._id });
 	expect((await user.query(api.mobile.panel, {})).events).toEqual(first.page);
 	await user.mutation(api.mobile.mark, { id: first.page[0]._id });
-	await user.mutation(api.mobile.mark, { id: older.page[0]._id });
 	expect((await user.query(api.mobile.panel, {})).events).toEqual([]);
+	await user.mutation(api.mobile.mark, { id: older.page[0]._id, expectedThrough: first.page[0]._creationTime });
+	expect((await user.query(api.mobile.panel, {})).events).toEqual(first.page);
+	await user.mutation(api.mobile.mark, { id: null, expectedThrough: older.page[0]._creationTime });
+	expect(await user.query(api.mobile.panel, {})).toMatchObject({ through: 0, truncated: true });
 	expect((await user.query(api.mobile.changes, page)).page).toEqual(first.page);
 	expect((await user.query(api.mobile.changes, next)).page).toEqual(older.page);
 
 	await t.run((ctx) => ctx.db.insert('mobileEvents', { owner, text: 'Arrived later' }));
-	await user.mutation(api.mobile.mark, { id: first.page[0]._id });
+	await user.mutation(api.mobile.mark, { id: first.page[0]._id, expectedThrough: 0 });
 	const panel = await user.query(api.mobile.panel, {});
 	expect(panel.events.map((entry) => entry.text)).toEqual(['Arrived later']);
 	expect(panel.items[0].decision).toBe('open');

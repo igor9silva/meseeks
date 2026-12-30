@@ -3,28 +3,45 @@ import { CardDescription } from '@reactor/ui/card';
 import { useMutation, usePaginatedQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import type { Doc } from 'convex/_generated/dataModel';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { InfoCard } from './Cards';
 import { ChangeList } from './ChangeList';
 import { TaskReport } from './TaskReport';
 
-const pageSize = 15;
+const pageSize = 8;
 type Change = Doc<'mobileEvents'>;
 
 export function Changes({ through, simulation }: { through: number; simulation: boolean }) {
 	const { results, status, loadMore } = usePaginatedQuery(api.mobile.changes, {}, { initialNumItems: pageSize });
 	const mark = useMutation(api.mobile.mark);
 	const [isSaving, setSaving] = useState(false);
-	const [hasError, setError] = useState(false);
+	const nextPage = useRef<HTMLButtonElement>(null);
 
-	async function handleMark(id: Change['_id']) {
+	useEffect(() => {
+		const target = nextPage.current;
+		if (!target || status !== 'CanLoadMore' || typeof IntersectionObserver === 'undefined') return;
+
+		// the PRO shell scrolls inside the window. prefetch before its bottom edge.
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				if (!entry?.isIntersecting || !target.isConnected) return;
+				observer.disconnect();
+				loadMore(pageSize);
+			},
+			{ root: target.closest('.overflow-auto'), rootMargin: '0px 0px 480px' },
+		);
+		observer.observe(target);
+		return () => observer.disconnect();
+	}, [loadMore, status]);
+
+	async function handleMark(id: Change['_id'] | null) {
 		setSaving(true);
-		setError(false);
 		try {
 			// capture the clicked entry even if a newer report arrives during the write.
-			await mark({ id });
+			await mark({ id, expectedThrough: through });
 		} catch {
-			setError(true);
+			toast.error('Could not save your reading position. Check Last read and try again.');
 		} finally {
 			setSaving(false);
 		}
@@ -34,11 +51,6 @@ export function Changes({ through, simulation }: { through: number; simulation: 
 	if (results.length === 0 && status === 'Exhausted') return <CardDescription>No changes yet.</CardDescription>;
 	return (
 		<div className="space-y-4">
-			{hasError && (
-				<p role="alert" className="text-sm text-destructive">
-					Could not save your reading position. Try again.
-				</p>
-			)}
 			<ChangeList
 				entries={results}
 				through={through}
@@ -46,14 +58,10 @@ export function Changes({ through, simulation }: { through: number; simulation: 
 				onMark={handleMark}
 				renderEntry={(entry) => <ChangeContent entry={entry} simulation={simulation} />}
 			/>
-			{status !== 'Exhausted' && (
-				<Button
-					className="h-11 w-full"
-					variant="outline"
-					disabled={status !== 'CanLoadMore'}
-					onClick={() => loadMore(pageSize)}
-				>
-					{status === 'LoadingMore' ? 'Loading…' : 'Load older changes'}
+			{status === 'LoadingMore' && <CardDescription role="status">Loading older changes…</CardDescription>}
+			{status === 'CanLoadMore' && (
+				<Button ref={nextPage} className="h-11 w-full" variant="outline" onClick={() => loadMore(pageSize)}>
+					Load older changes
 				</Button>
 			)}
 		</div>

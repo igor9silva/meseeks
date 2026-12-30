@@ -120,7 +120,13 @@ async function test(engine) {
 		await page.reload();
 		await tab(/Changes 4/).click();
 		const line = page.getByRole('separator', { name: 'Last read' });
-		await button('Mark as seen').click();
+		const entries = changes.locator(':scope > li');
+		const setLastRead = (index) =>
+			entries
+				.nth(index)
+				.getByRole('button', { name: /^Set last read/ })
+				.click();
+		await setLastRead(0);
 		await tab(/Changes 0/).waitFor();
 		await line.waitFor();
 		assert.equal(await changes.locator(':scope > li').count(), 4);
@@ -128,6 +134,14 @@ async function test(engine) {
 		await tab(/Changes 0/).click();
 		await line.waitFor();
 		assert.equal(await changes.locator(':scope > li').count(), 4);
+		await setLastRead(2);
+		await tab(/Changes 2/).waitFor();
+		await entries.nth(2).getByRole('separator').waitFor();
+		await setLastRead(1);
+		await tab(/Changes 1/).waitFor();
+		await changes.getByRole('button', { name: /^Clear marker/ }).click();
+		await tab(/Changes 4/).waitFor();
+		assert.equal(await line.count(), 0);
 		assert.equal(await tab(/Messages/).count(), 0);
 		await tab(/Decisions 2/).click();
 		await page.emulateMedia({ colorScheme: 'light' });
@@ -184,6 +198,27 @@ async function test(engine) {
 		await page.setViewportSize({ width: 393, height: 650 });
 		await tab(/Decisions 2/).click();
 		assert.ok(!(await page.locator('main').innerText()).includes('Catalog example'));
+		// only the isolated simulation above has editable sample requests.
+		for (let version = 2; version <= 14; version++) {
+			await card.getByLabel('Title', { exact: true }).fill('Scroll check ' + version);
+			await card.getByRole('button', { name: 'v' + version + ' · History' }).waitFor();
+		}
+		await viewport.evaluate((el) => (el.scrollTop = 0));
+		await tab(/Changes 17/).click();
+		await entries.first().waitFor();
+		assert.ok((await entries.count()) < 17);
+		for (const index of [7, 15]) {
+			await entries.nth(index).scrollIntoViewIfNeeded();
+			await entries.nth(index + 1).waitFor();
+		}
+		assert.equal(await entries.count(), 17);
+		assert.equal(await line.count(), 0);
+		await setLastRead(0);
+		await tab(/Changes 0/).waitFor();
+		await setLastRead(16);
+		await tab(/Changes 16/).waitFor();
+		await entries.last().getByRole('separator').waitFor();
+		assert.equal(await entries.count(), 17);
 		console.log(engine.name(), 'passed');
 	} catch (err) {
 		console.log(engine.name(), (await page.locator('body').innerText()).slice(0, 450));

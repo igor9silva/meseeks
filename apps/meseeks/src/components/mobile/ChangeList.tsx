@@ -1,5 +1,5 @@
 import { Button } from '@reactor/ui/button';
-import { Bookmark } from 'lucide-react';
+import { Bookmark, BookmarkMinus } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 const date = new Intl.DateTimeFormat('en-GB', {
@@ -22,7 +22,7 @@ export function ChangeList<T extends Entry>({
 	entries: T[];
 	through: number;
 	isSaving: boolean;
-	onMark: (id: T['_id']) => void;
+	onMark: (id: T['_id'] | null) => void;
 	renderEntry: (entry: T) => ReactNode;
 }) {
 	// newest first. the first read entry stays immediately below the line, even at the top.
@@ -31,10 +31,13 @@ export function ChangeList<T extends Entry>({
 		<ol aria-label="Changes, newest first" className="space-y-4">
 			{entries.map((entry, index) => {
 				const isNew = entry._creationTime > through;
+				const isCurrent = index === boundary;
 				const timestamp = date.format(entry._creationTime);
+				const action = isCurrent ? 'Clear marker' : 'Set last read';
+				const hint = isCurrent ? 'Mark all changes unread' : 'Mark this change and older ones read';
 				return (
 					<li key={entry._id} className="space-y-4">
-						{index === boundary && (
+						{isCurrent && (
 							<div
 								role="separator"
 								aria-label="Last read"
@@ -47,32 +50,30 @@ export function ChangeList<T extends Entry>({
 							</div>
 						)}
 						<div className="space-y-3 rounded-2xl border bg-card p-3 text-card-foreground sm:p-4">
-							<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+							<div className="flex items-center justify-between gap-2">
 								<time
 									dateTime={new Date(entry._creationTime).toISOString()}
 									className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground"
 								>
 									{isNew && (
-										<span className="size-2 rounded-full bg-teal-600 dark:bg-teal-400">
+										<span className="size-2 shrink-0 rounded-full bg-teal-600 dark:bg-teal-400">
 											<span className="sr-only">Unread</span>
 										</span>
 									)}
 									{timestamp}
 								</time>
-								{isNew && (
-									<Button
-										size="sm"
-										variant="outline"
-										className="min-h-10"
-										disabled={isSaving}
-										aria-label={index === 0 ? 'Mark as seen' : 'Read through here, ' + timestamp}
-										title="Mark this change and older ones as seen"
-										onClick={() => onMark(entry._id)}
-									>
-										<Bookmark aria-hidden="true" />
-										{index === 0 ? 'Mark as seen' : 'Read through here'}
-									</Button>
-								)}
+								<Button
+									size="sm"
+									variant="ghost"
+									className="min-h-11 shrink-0 text-muted-foreground"
+									disabled={isSaving}
+									aria-label={action + ', ' + timestamp + '. ' + hint}
+									title={hint}
+									onClick={() => onMark(isCurrent ? null : entry._id)}
+								>
+									{isCurrent ? <BookmarkMinus aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
+									{action}
+								</Button>
 							</div>
 							{renderEntry(entry)}
 						</div>

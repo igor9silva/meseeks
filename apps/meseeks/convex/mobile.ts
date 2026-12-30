@@ -1,5 +1,7 @@
 import { v, ConvexError } from 'convex/values';
-import { query as zodQuery } from 'lib/convex';
+import { zid } from 'convex-helpers/server/zod4';
+import { mutation as zodMutation, query as zodQuery } from 'lib/convex';
+import { z } from 'zod';
 import { paginationOptionsSchema } from 'schemas/paginationOptionsSchema';
 import {
 	change,
@@ -200,17 +202,26 @@ export const history = query({
 	returns: v.array(review),
 	handler: async (ctx, args) => versions(ctx, await dashboardRecipient(ctx), args.kind).take(30),
 });
-export const mark = mutation({
-	args: { id: v.id('mobileEvents') },
-	returns: v.null(),
-	handler: async (ctx, { id }) => {
+export const mark = zodMutation({
+	args: {
+		id: zid('mobileEvents').nullable(),
+		// older preview clients only sent the event id.
+		expectedThrough: z.number().nonnegative().optional(),
+	},
+	returns: z.null(),
+	handler: async (ctx, { id, expectedThrough }) => {
 		const recipient = await dashboardRecipient(ctx);
-		const event = await ctx.db.get(id);
-		if (!event || !belongsTo(event, recipient)) throw stale();
+		const event = id === null ? null : await ctx.db.get(id);
+		if (id !== null && !belongsTo(event, recipient)) throw new ConvexError('Change not found.');
 		const old = await marker(ctx, recipient);
-		const through = event._creationTime;
+		const current = old?.through ?? 0;
+		const through = event?._creationTime ?? 0;
+		if (through === current) return null;
+		// a delayed write from another device must not undo a more recent choice.
+		if (expectedThrough !== undefined && expectedThrough !== current)
+			throw new ConvexError('Reading position changed. Try again.');
 		if (!old) await ctx.db.insert('mobileMarkers', { ...recipient, through });
-		else if (through > old.through) await ctx.db.patch(old._id, { through });
+		else await ctx.db.patch(old._id, { through });
 		return null;
 	},
 });
