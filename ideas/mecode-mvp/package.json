@@ -16,7 +16,7 @@
 		"verify": "bun run check:prereqs && bun run prepare:runtime && bun run typecheck"
 	},
 	"dependencies": {
-		"code-server": "4.110.1",
+		"code-server": "4.141.1",
 		"electrobun": "1.15.1"
 	},
 	"devDependencies": {
