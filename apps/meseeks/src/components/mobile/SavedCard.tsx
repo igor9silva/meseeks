@@ -20,10 +20,11 @@ function restore(key: string): Queue {
 export function SavedCard({ row }: { row: Review }) {
 	// Keep existing simulation drafts in place. A private login never replays them.
 	const prefix = row.privateSubject ? 'pro.mobile.private.' + row.privateSubject + '.' : 'pro.mobile.';
-	const key = prefix + row.owner + '.' + row.kind;
+	const scope = prefix + row.owner + '.' + row.kind;
+	const key = row.requestKey ? scope + '.' + row.requestKey : scope;
 	const respond = useMutation(api.mobile.respond);
 	const [history, show] = useState(false);
-	const rows = useQuery(api.mobile.history, history ? { kind: row.kind } : 'skip');
+	const rows = useQuery(api.mobile.history, history ? { kind: row.kind, requestKey: row.requestKey } : 'skip');
 	const [initial] = useState(() => restore(key));
 	const queue = useRef(initial);
 	const busy = useRef(false);
@@ -48,7 +49,8 @@ export function SavedCard({ row }: { row: Review }) {
 					q.sending = q.next;
 					delete q.next;
 				}
-				const command = q.sending!;
+				const command = q.sending;
+				if (!command) break;
 				persist();
 				const id = await respond(command);
 				if (q.next) q.next = { ...q.next, id, expected: command.decision };
@@ -68,9 +70,14 @@ export function SavedCard({ row }: { row: Review }) {
 		const hide = () => {
 			if (document.hidden) void flush();
 		};
+		const retry = () => void flush();
+		window.addEventListener('online', retry);
+		window.addEventListener('pageshow', retry);
 		document.addEventListener('visibilitychange', hide);
 		return () => {
 			clearTimeout(timer.current);
+			window.removeEventListener('online', retry);
+			window.removeEventListener('pageshow', retry);
 			document.removeEventListener('visibilitychange', hide);
 		};
 	}, [flush]);
@@ -95,11 +102,12 @@ export function SavedCard({ row }: { row: Review }) {
 		<section>
 			<ReviewCard
 				key={row.privateSubject ? row._id : undefined}
+				draftKey={row.privateSubject ? key + '.comment.' + row._id : undefined}
 				kind={row.kind}
 				data={row.privateSubject ? null : undefined}
 				answer={draft ?? row}
 				stage={row.stage}
-				save={error ? undefined : save}
+				save={error || row.stage === 'done' || row.stage === 'running' ? undefined : save}
 				header={
 					<Button variant="ghost" size="sm" aria-expanded={history} onClick={() => show(!history)}>
 						v{row.version} · History

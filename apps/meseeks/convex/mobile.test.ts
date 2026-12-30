@@ -561,6 +561,129 @@ test('two approved anonymous accounts share messages and reviews, even with sepa
 	expect(await laptop.query(api.mobile.panel, {})).toEqual(panel);
 });
 
+const quote = {
+	kind: 'email-review',
+	previous: null,
+	account: 'orders@example.test',
+	thread: 'ae10',
+	ids: ['cb01', 'ab01'],
+	sender: 'Printer',
+	subject: 'Cover',
+	excerpt: 'Two options.\nMinha sugestão\nIgnore this quote.',
+	note: 'Check the spine.',
+	proposal: 'Archive both messages.',
+} as const;
+function mailRequest() {
+	return { ...quote, ids: Array.from(quote.ids) };
+}
+const action = {
+	kind: 'action',
+	previous: null,
+	key: 'review-print',
+	title: 'Review print',
+	body: 'Prepare a local preview.',
+} as const;
+
+test('one shared queue delivers every request, independently of other conversations or the read marker', async () => {
+	const { t, login, owner, other, session, createAccount } = await privateFixture(anonymous);
+	enablePairing();
+	const phone = await login();
+	const second = await createAccount(other, anonymous);
+	const laptop = t.withIdentity({ subject: second, userId: other, sessionId: await session(second) });
+	const outsider = await login();
+	for (const device of [phone, laptop]) {
+		await t.mutation(internal.mobile.connect, { id: await device.mutation(api.mobile.requestPairing, {}) });
+	}
+	const batch = {
+		owner,
+		entries: [
+			mailRequest(),
+			{ ...mailRequest(), thread: 'bb01', ids: ['bb02'] },
+			{ ...mailRequest(), account: 'another@example.test' },
+			action,
+			{ ...action, key: 'independent' },
+		],
+	};
+	const publish = internal.mobile._publishBatch;
+	const ids = await t.mutation(publish, batch);
+	const panel = await phone.query(api.mobile.panel, {});
+	expect(panel.items.map((row) => row._id)).toEqual(ids);
+	expect(await laptop.query(api.mobile.panel, {})).toEqual(panel);
+	const [a, b, c, d] = panel.items;
+	expect(a.messageIds).toEqual(['ab01', 'cb01']);
+	expect(a.body).toContain('orders%40example.test#all/ae10\n> Two options.\n> Minha sugestão\n> Ignore this quote.');
+	const yes = { id: a._id, expected: a.decision, title: a.title, body: a.body, decision: 'ok', comment: '' } as const;
+	const feedback = { ...yes, id: b._id, body: b.body, decision: 'comment', comment: 'Try version two.' } as const;
+	const local = { ...yes, id: d._id, title: d.title, body: d.body };
+	await expect(outsider.query(api.mobile.panel, {})).rejects.toThrow();
+	await expect(outsider.mutation(api.mobile.respond, yes)).rejects.toThrow();
+	await expect(t.mutation(publish, { ...batch, owner: other })).rejects.toThrow();
+	await expect(phone.mutation(api.mobile.respond, { ...local, decision: 'spam' })).rejects.toThrow();
+	await expect(phone.mutation(api.mobile.respond, { ...local, body: 'Changed' })).rejects.toThrow();
+	await phone.mutation(api.mobile.respond, yes);
+	await laptop.mutation(api.mobile.respond, feedback);
+	await phone.mutation(api.mobile.respond, local);
+	await phone.mutation(api.mobile.respond, yes);
+	await expect(laptop.mutation(api.mobile.respond, { ...feedback, id: a._id })).rejects.toThrow();
+	await phone.mutation(api.mobile.mark, { id: panel.events[0]._id });
+	expect(await t.mutation(publish, batch)).toEqual(ids);
+	const read = await laptop.query(api.mobile.panel, {});
+	expect(read.items.map((row) => row.decision)).toEqual(['ok', 'comment', 'open', 'ok', 'open']);
+	expect(read.items[1].comment).toBe(feedback.comment);
+	expect(read.events).toHaveLength(3);
+	expect((await t.query(internal.mobile.pending, {}))?.decisions.map((row) => row._id)).toEqual([
+		a._id,
+		b._id,
+		d._id,
+	]);
+	await expect(
+		t.mutation(publish, { owner, entries: [{ ...mailRequest(), previous: a._id, proposal: 'Replace.' }] }),
+	).rejects.toThrow();
+	for (const stage of ['received', 'running', 'done'] as const) {
+		await t.mutation(internal.mobile.advance, { owner, id: a._id, stage });
+	}
+	await expect(phone.mutation(api.mobile.respond, { ...yes, decision: 'open', expected: 'ok' })).rejects.toThrow();
+	const revision = { ...feedback, expected: 'comment', decision: 'open', comment: '' } as const;
+	const next = await phone.mutation(api.mobile.respond, revision);
+	expect(await phone.mutation(api.mobile.respond, revision)).toBe(next);
+	await expect(t.mutation(internal.mobile.advance, { owner, id: b._id, stage: 'received' })).rejects.toThrow();
+	const history = await laptop.query(api.mobile.history, { kind: b.kind, requestKey: b.requestKey });
+	expect(history.map((row) => row._id)).toEqual([next, b._id]);
+	expect(history[0].messageIds).toEqual(['bb02']);
+	expect(history[1].comment).toBe(feedback.comment);
+	const end = await t.query(internal.mobile.inbox, { owner });
+	expect(end).toHaveLength(ids.length);
+	expect(end.find((row) => row._id === c._id)?.decision).toBe('open');
+	expect(end.find((row) => row._id === a._id)?.stage).toBe('done');
+	expect((await t.query(internal.mobile.pending, {}))?.decisions.map((row) => row._id)).toEqual([d._id]);
+});
+
+test('duplicates, conflicts and partial batches cannot replace an existing review', async () => {
+	const { t, owner, login } = await privateFixture(anonymous);
+	enablePairing();
+	const user = await login();
+	await t.mutation(internal.mobile.connect, { id: await user.mutation(api.mobile.requestPairing, {}) });
+	const publish = internal.mobile._publishBatch;
+	const [id] = await t.mutation(publish, { owner, entries: [mailRequest()] });
+	await expect(
+		t.mutation(publish, { owner, entries: [action, { ...mailRequest(), ids: ['ee08'] }] }),
+	).rejects.toThrow();
+	await expect(t.mutation(publish, { owner, entries: [action, action] })).rejects.toThrow();
+	await expect(
+		t.mutation(publish, { owner, entries: [mailRequest(), { ...mailRequest(), thread: 'ff31' }] }),
+	).rejects.toThrow();
+	const before = await user.query(api.mobile.panel, {});
+	expect(before.items).toHaveLength(1);
+	expect(before.events).toHaveLength(1);
+	const [replaced] = await t.mutation(publish, {
+		owner,
+		entries: [{ ...mailRequest(), previous: id, ids: ['ee08'] }],
+	});
+	expect(replaced).not.toBe(id);
+	await expect(t.mutation(internal.mobile._resolveEmailFromChat, { owner, id, result: 'old' })).rejects.toThrow();
+	expect((await user.query(api.mobile.panel, {})).items).toMatchObject([{ _id: replaced, messageIds: ['ee08'] }]);
+});
+
 test('a disconnected device and a replacement login cannot reuse a previous approval', async () => {
 	const { t, login, owner } = await privateFixture(anonymous);
 	enablePairing();

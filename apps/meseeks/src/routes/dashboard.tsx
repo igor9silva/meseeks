@@ -44,10 +44,12 @@ function Dashboard() {
 	}
 	if (!data) return <Loading />;
 	const { items, events, through } = data;
-	const pending = items.filter((row) => row.decision === 'open' && row.stage !== 'done').length;
+	const active = items.filter((row) => row.stage !== 'done');
+	const complete = items.filter((row) => row.stage === 'done');
+	const pending = active.filter((row) => row.decision === 'open').length;
 	return (
 		<Tabs
-			defaultValue={data.simulation || pending > 0 ? 'decisions' : 'changes'}
+			defaultValue={data.simulation || active.length ? 'decisions' : 'changes'}
 			className="w-full min-w-0 space-y-4 p-3 pb-8 sm:p-6 [overflow-wrap:anywhere]"
 		>
 			<div className="flex items-center justify-between">
@@ -111,10 +113,22 @@ function Dashboard() {
 						)}
 					</Card>
 				)}
-				{!!items.length && !pending && <CardDescription>All decisions are up to date.</CardDescription>}
-				{items.map((row) => (
-					<SavedCard row={row} key={[row.privateSubject, row.owner, row.kind].join('.')} />
+				{Boolean(items.length) && !active.length && (
+					<CardDescription>All decisions are up to date.</CardDescription>
+				)}
+				{active.map((row) => (
+					<SavedCard row={row} key={[row.privateSubject, row.owner, row.kind, row.requestKey].join('.')} />
 				))}
+				{complete.length > 0 && (
+					<details className="space-y-3">
+						<summary className="cursor-pointer py-3 text-sm text-muted-foreground">
+							Recently completed
+						</summary>
+						{complete.map((row) => (
+							<SavedCard row={row} key={row._id} />
+						))}
+					</details>
+				)}
 				{data.simulation && (
 					<details className="space-y-2 text-sm text-muted-foreground">
 						<summary className="cursor-pointer py-3">Chief of Staff connection</summary>

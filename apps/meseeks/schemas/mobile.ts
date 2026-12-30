@@ -1,6 +1,6 @@
 import { v, type Infer } from 'convex/values';
 
-export const kind = v.union(v.literal('thread-proposal'), v.literal('email-review'));
+export const kind = v.union(v.literal('thread-proposal'), v.literal('email-review'), v.literal('action'));
 export const decision = v.union(v.literal('open'), v.literal('ok'), v.literal('comment'), v.literal('spam'));
 export const stage = v.union(
 	v.literal('waiting'),
@@ -13,6 +13,11 @@ export const stage = v.union(
 export const recipientFields = { owner: v.id('users'), privateSubject: v.optional(v.string()) };
 export const reviewFields = {
 	...recipientFields,
+	// unkeyed rows retain the original one-history-per-kind behavior.
+	requestKey: v.optional(v.string()),
+	messageIds: v.optional(v.array(v.string())),
+	// true for active heads, false for completed heads, absent for legacy rows and older versions.
+	active: v.optional(v.boolean()),
 	kind,
 	version: v.number(),
 	title: v.string(),

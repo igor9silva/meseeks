@@ -14,7 +14,7 @@ import { BookOpen, Check, Pencil } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { examples, type Answer, type Kind, type Review } from 'schemas/mobile';
 
-type Display = Kind | 'task-changes' | 'calendar';
+type Display = keyof typeof props;
 const props = {
 	'thread-proposal': {
 		...examples['thread-proposal'],
@@ -71,6 +71,13 @@ const versions = {
 };
 const spamAction = 'Descadastrar desta lista e mover para Spam';
 const decisionLabels = { ok: '✓ OK', comment: 'Comment', spam: 'SPAM' };
+const privateStages = {
+	waiting: 'Saved · awaiting pickup',
+	received: 'Received by the Chief of Staff',
+	running: 'In progress',
+	failed: 'Action failed · response saved',
+	done: 'Completed',
+};
 const stages = {
 	waiting: 'Awaiting receipt',
 	received: 'Received by the Chief of Staff',
@@ -161,6 +168,7 @@ export function InfoCard({
 }
 type CardProps = {
 	kind: Kind;
+	draftKey?: string;
 	answer: Answer;
 	data?: Record<string, string> | null;
 	old?: boolean;
@@ -169,22 +177,44 @@ type CardProps = {
 	header?: ReactNode;
 	status?: ReactNode;
 };
+function readComment(key?: string) {
+	if (!key) return '';
+	try {
+		return localStorage.getItem(key) ?? '';
+	} catch {
+		return '';
+	}
+}
 export function ReviewCard({
 	kind,
+	draftKey,
 	answer,
-	data = props[kind],
+	data = kind === 'action' ? null : props[kind],
 	old,
 	save,
 	stage = 'waiting',
 	header,
 	status,
 }: CardProps) {
-	const [writing, setWriting] = useState(false);
-	const [draftComment, setDraftComment] = useState('');
+	const [draftComment, setDraftComment] = useState(() => readComment(draftKey));
+	const [writing, setWriting] = useState(Boolean(draftComment));
+	const [localError, setLocalError] = useState(false);
+	function writeComment(value: string) {
+		setDraftComment(value);
+		if (!draftKey) return;
+		try {
+			if (value) localStorage.setItem(draftKey, value);
+			else localStorage.removeItem(draftKey);
+			setLocalError(false);
+		} catch {
+			setLocalError(true);
+		}
+	}
 	const isPrivate = data === null;
 	const { title, body, comment, decision } = answer;
 	const thread = kind === 'thread-proposal';
-	const mail = isPrivate && !thread ? readEmail(body) : undefined;
+	const mail = isPrivate && kind === 'email-review' ? readEmail(body) : undefined;
+	const label = kind === 'action' ? 'Decision' : (mail?.sender ?? data?.sender ?? 'Email');
 	const handledInChat = decision === 'open' && stage === 'done';
 	function edit(patch: Partial<Answer>, now = false) {
 		save?.({ ...answer, decision: 'open', comment: '', ...patch }, now);
@@ -198,9 +228,7 @@ export function ReviewCard({
 							{data.model} · {data.project}
 						</CardTitle>
 					) : (
-						<CardDescription className="min-w-0">
-							{thread ? 'New conversation' : (mail?.sender ?? data?.sender ?? 'Email')}
-						</CardDescription>
+						<CardDescription className="min-w-0">{thread ? 'New conversation' : label}</CardDescription>
 					)}
 					{header}
 				</div>
@@ -279,12 +307,18 @@ export function ReviewCard({
 				)}
 				{decision === 'spam' && <p className="text-sm font-semibold">SPAM · {spamAction}</p>}
 				{isPrivate && writing && decision === 'open' && !handledInChat && (
-					<Textarea
-						aria-label="Comment"
-						maxLength={2000}
-						value={draftComment}
-						onChange={(e) => setDraftComment(e.target.value)}
-					/>
+					<>
+						<Textarea
+							aria-label="Comment"
+							maxLength={2000}
+							value={draftComment}
+							onChange={(e) => writeComment(e.target.value)}
+						/>
+						{localError && <p role="alert">Cannot keep this draft on this device. Keep this page open.</p>}
+						{draftKey && !localError && draftComment && (
+							<CardDescription>Draft on this device · not sent</CardDescription>
+						)}
+					</>
 				)}
 				{isPrivate && decision === 'comment' && (
 					<p className="whitespace-pre-wrap border-l-2 pl-3">{comment}</p>
@@ -314,7 +348,7 @@ export function ReviewCard({
 									onClick={() => {
 										edit({ decision: 'comment', comment: draftComment.trim() }, true);
 										setWriting(false);
-										setDraftComment('');
+										writeComment('');
 									}}
 								>
 									Send comment
@@ -339,12 +373,12 @@ export function ReviewCard({
 								className="h-11"
 								onClick={() => {
 									setWriting(!writing);
-									setDraftComment('');
+									writeComment('');
 								}}
 							>
 								{writing ? 'Cancel' : mail ? 'Comentar' : 'Comment'}
 							</Button>
-							{!thread && !old && !writing && !comment.trim() && (
+							{kind === 'email-review' && !old && !writing && !comment.trim() && (
 								<Button
 									variant="outline"
 									className="h-11"
@@ -364,12 +398,7 @@ export function ReviewCard({
 									role="status"
 									className={stage === 'failed' ? 'text-destructive' : undefined}
 								>
-									{decisionLabels[decision]} ·{' '}
-									{data === null && stage === 'done'
-										? 'Completed'
-										: data === null && stage === 'failed'
-											? 'Failed'
-											: stages[stage]}
+									{decisionLabels[decision]} · {isPrivate ? privateStages[stage] : stages[stage]}
 								</CardDescription>
 								{save && (
 									<Button

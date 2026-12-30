@@ -1,6 +1,6 @@
 import { v, ConvexError } from 'convex/values';
 import { zid } from 'convex-helpers/server/zod4';
-import { mutation as zodMutation, query as zodQuery } from 'lib/convex';
+import { internalMutation as zodInternalMutation, mutation as zodMutation, query as zodQuery } from 'lib/convex';
 import { z } from 'zod';
 import { paginationOptionsSchema } from 'schemas/paginationOptionsSchema';
 import {
@@ -23,20 +23,38 @@ type Recipient = Pick<Review, 'owner' | 'privateSubject'>;
 function belongsTo(row: Recipient | null, recipient: Recipient) {
 	return row?.owner === recipient.owner && row.privateSubject === recipient.privateSubject;
 }
-function versions(ctx: QueryCtx, recipient: Recipient, type: Kind) {
+function versions(ctx: QueryCtx, recipient: Recipient, type: Kind, requestKey?: string) {
 	return ctx.db
 		.query('mobileReviews')
-		.withIndex('by_recipient_kind', (q) =>
-			q.eq('owner', recipient.owner).eq('privateSubject', recipient.privateSubject).eq('kind', type),
+		.withIndex('by_request', (q) =>
+			q
+				.eq('owner', recipient.owner)
+				.eq('privateSubject', recipient.privateSubject)
+				.eq('kind', type)
+				.eq('requestKey', requestKey),
 		)
 		.order('desc');
 }
+const capacity = 100;
+function heads(ctx: QueryCtx, recipient: Recipient, active: boolean) {
+	return ctx.db
+		.query('mobileReviews')
+		.withIndex('by_active', (q) =>
+			q.eq('owner', recipient.owner).eq('privateSubject', recipient.privateSubject).eq('active', active),
+		);
+}
 async function current(ctx: QueryCtx, recipient: Recipient) {
-	const [thread, email] = await Promise.all([
+	// never let recent history crowd out an unanswered or unacknowledged request.
+	const [thread, email, active, finished] = await Promise.all([
 		versions(ctx, recipient, 'thread-proposal').first(),
 		versions(ctx, recipient, 'email-review').first(),
+		heads(ctx, recipient, true).take(capacity),
+		heads(ctx, recipient, false).order('desc').take(8),
 	]);
-	return [thread, email].filter((r): r is Review => r !== null);
+	return active.concat(
+		[thread, email].filter((r): r is Review => r !== null),
+		finished,
+	);
 }
 function marker(ctx: QueryCtx, recipient: Recipient) {
 	return ctx.db
@@ -66,11 +84,16 @@ async function append(
 	previous: Review | null,
 	answer: Answer,
 	origin: 'user' | 'chief',
+	requestKey = previous?.requestKey,
+	messageIds = previous?.messageIds,
 ) {
 	validateAnswer(answer);
 	const version = (previous?.version ?? 0) + 1;
+	if (requestKey && previous) await ctx.db.patch(previous._id, { active: undefined });
 	const id = await ctx.db.insert('mobileReviews', {
 		...recipient,
+		...(requestKey && { requestKey, active: true }),
+		...(messageIds && { messageIds }),
 		kind: type,
 		// Only client edits are valid retry targets for the previous command.
 		parent: origin === 'user' ? (previous?._id ?? null) : null,
@@ -198,9 +221,9 @@ export const changes = zodQuery({
 	},
 });
 export const history = query({
-	args: { kind },
+	args: { kind, requestKey: v.optional(v.string()) },
 	returns: v.array(review),
-	handler: async (ctx, args) => versions(ctx, await dashboardRecipient(ctx), args.kind).take(30),
+	handler: async (ctx, args) => versions(ctx, await dashboardRecipient(ctx), args.kind, args.requestKey).take(30),
 });
 export const mark = zodMutation({
 	args: {
@@ -259,9 +282,8 @@ export const respond = mutation({
 		const recipient = await dashboardRecipient(ctx);
 		const base = await ctx.db.get(id);
 		if (!base || !belongsTo(base, recipient)) throw stale();
-		const row = await versions(ctx, recipient, base.kind).first();
+		const row = await versions(ctx, recipient, base.kind, base.requestKey).first();
 		if (!row) throw stale();
-		if (row.decision === 'open' && row.stage === 'done') throw stale();
 		if (answer.decision === 'spam' && row.kind !== 'email-review') throw stale();
 		// Replaying the same command after closing the page must not create another delivery.
 		const same =
@@ -270,9 +292,10 @@ export const respond = mutation({
 			row.decision === answer.decision &&
 			row.comment === answer.comment;
 		if (same && (row._id === id || row.parent === id)) return row._id;
+		if (row.stage === 'done' || row.stage === 'running') throw stale();
 		if (row._id !== id || row.decision !== expected) throw stale();
 		const edited = answer.title !== base.title || answer.body !== base.body;
-		if (edited && row.kind === 'email-review') throw stale();
+		if (edited && row.kind !== 'thread-proposal') throw stale();
 		if (!edited && row.decision === 'open') {
 			if (answer.decision === 'open') return id;
 			validateAnswer(answer);
@@ -299,6 +322,7 @@ export const publish = internalMutation({
 	returns: v.id('mobileReviews'),
 	handler: async (ctx, { owner, kind, previous, title, body }) => {
 		const recipient = await operatorRecipient(ctx, owner);
+		if (kind === 'action') throw new ConvexError('Use the decision queue.');
 		if (!(await ctx.db.get(owner)) || !title.trim() || !body.trim()) throw stale();
 		const row = await versions(ctx, recipient, kind).first();
 		if ((row?._id ?? null) !== previous) throw stale();
@@ -309,6 +333,98 @@ export const publish = internalMutation({
 		return append(ctx, recipient, kind, row, { title, body, ...open }, 'chief');
 	},
 });
+const line = z
+	.string()
+	.trim()
+	.min(1)
+	.regex(/^[^\r\n]+$/);
+const emailId = z.string().regex(/^[a-f0-9]{1,64}$/);
+const previous = zid('mobileReviews').nullable();
+const request = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('email-review'),
+		previous,
+		account: z.email(),
+		thread: emailId,
+		ids: z.array(emailId).min(1).max(100),
+		sender: line,
+		subject: line,
+		excerpt: z.string().trim().min(1),
+		note: line.optional(),
+		proposal: z.string().trim().min(1),
+	}),
+	z.object({
+		kind: z.enum(['thread-proposal', 'action']),
+		previous,
+		key: z.string().regex(/^[a-z0-9._-]{1,120}$/),
+		title: line,
+		body: z.string().trim().min(1),
+	}),
+]);
+
+// derive the mailbox identity and the displayed link together. each conversation
+// has a separate chain, and an approval covers only its immutable message ids.
+function proposal(input: z.infer<typeof request>) {
+	if (input.kind !== 'email-review') return { key: input.key, title: input.title, body: input.body, ids: undefined };
+	const account = input.account.toLowerCase();
+	const ids = input.ids.slice().sort();
+	if (new Set(ids).size !== ids.length) throw new ConvexError('Duplicate message.');
+	const body = [
+		'De · ' + input.sender,
+		'Conta · ' + account,
+		'https://mail.google.com/mail/u/?authuser=' + encodeURIComponent(account) + '#all/' + input.thread,
+		...input.excerpt.split(/\r?\n/).map((text) => '> ' + text),
+		...(input.note ? ['Minha leitura · ' + input.note] : []),
+		'Minha sugestão',
+		input.proposal,
+	].join('\n');
+	return { key: account + '/' + input.thread, title: input.subject, body, ids };
+}
+
+// publish the complete set atomically. retries return the existing ids, even if a
+// device has already answered. a changed request needs its exact predecessor.
+export const _publishBatch = zodInternalMutation({
+	args: { owner: zid('users'), entries: z.array(request).min(1).max(capacity) },
+	returns: z.array(zid('mobileReviews')),
+	handler: async (ctx, { owner, entries }) => {
+		const recipient = requirePrivate(await operatorRecipient(ctx, owner));
+		const seen = new Set<string>();
+		const messages = new Set<string>();
+		const published = [];
+		for (const entry of entries) {
+			const { key, title, body, ids } = proposal(entry);
+			const identity = entry.kind + ':' + key;
+			if (seen.has(identity)) throw new ConvexError('Duplicate request.');
+			seen.add(identity);
+			if (entry.kind === 'email-review') {
+				for (const id of entry.ids) {
+					const message = entry.account.toLowerCase() + '/' + id;
+					if (messages.has(message)) throw new ConvexError('Duplicate message.');
+					messages.add(message);
+				}
+			}
+			const row = await versions(ctx, recipient, entry.kind, key).first();
+			if (
+				row &&
+				row.title === title &&
+				row.body === body &&
+				JSON.stringify(row.messageIds) === JSON.stringify(ids)
+			) {
+				published.push(row._id);
+				continue;
+			}
+			if ((row?._id ?? null) !== entry.previous) throw stale();
+			if (row && row.decision !== 'open' && row.stage !== 'done')
+				throw new ConvexError('Finish this response before revising it.');
+			published.push(await append(ctx, recipient, entry.kind, row, { title, body, ...open }, 'chief', key, ids));
+		}
+		// the read is part of the same transaction. refuse overflow instead of hiding older cards.
+		if ((await heads(ctx, recipient, true).take(capacity + 1)).length > capacity)
+			throw new ConvexError('Decision queue full.');
+		return published;
+	},
+});
+
 export const inbox = internalQuery({
 	args: { owner: v.id('users') },
 	returns: v.array(review),
@@ -324,11 +440,13 @@ export const _resolveEmailFromChat = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, { owner, id, result }) => {
 		const recipient = requirePrivate(await operatorRecipient(ctx, owner));
-		const row = await versions(ctx, recipient, 'email-review').first();
+		const target = await ctx.db.get(id);
+		if (!target || !belongsTo(target, recipient) || target.kind !== 'email-review') throw stale();
+		const row = await versions(ctx, recipient, 'email-review', target.requestKey).first();
 		if (!row || row._id !== id || row.decision !== 'open' || !result.trim() || result.length > 500) throw stale();
 		if (row.stage === 'done') return null;
 		if (row.stage !== 'waiting') throw stale();
-		await ctx.db.patch(id, { stage: 'done' });
+		await ctx.db.patch(id, { stage: 'done', ...(row.requestKey && { active: false }) });
 		await ctx.db.insert('mobileEvents', {
 			...recipient,
 			text: `${row.title} · v${row.version} · Resolvido no chat · ${result.trim()}`,
@@ -356,12 +474,12 @@ export const advance = internalMutation({
 			!row ||
 			!belongsTo(row, recipient) ||
 			row.decision === 'open' ||
-			(await versions(ctx, recipient, row.kind).first())?._id !== id
+			(await versions(ctx, recipient, row.kind, row.requestKey).first())?._id !== id
 		)
 			throw stale();
 		if (row.stage === stage) return null;
 		if (!next[stage].from.includes(row.stage)) throw stale();
-		await ctx.db.patch(id, { stage });
+		await ctx.db.patch(id, { stage, ...(row.requestKey && stage === 'done' && { active: false }) });
 		await ctx.db.insert('mobileEvents', {
 			...recipient,
 			text: `${row.title} · v${row.version} · ${next[stage].label}`,

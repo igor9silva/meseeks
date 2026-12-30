@@ -45,6 +45,15 @@ test('only an open email can offer SPAM and chat resolutions are read-only', () 
 	expect(closed).not.toContain('<button');
 });
 
+test('a standalone decision cannot be edited or mistaken for a mail or thread proposal', () => {
+	const answer = { title: 'Print', body: 'Prepare a preview.', decision: 'open', comment: '' } as const;
+	const html = renderToStaticMarkup(<ReviewCard kind="action" data={null} answer={answer} save={() => undefined} />);
+	expect(html).toContain('Prepare a preview.');
+	expect(html).toContain('OK');
+	expect(html).toContain('Comment');
+	for (const text of ['<textarea', 'SPAM', 'Email', 'New conversation']) expect(html).not.toContain(text);
+});
+
 test('reports preserve ownership, titles, priority, and date without turning input into arbitrary links', () => {
 	const url = 'https://ticktick.com/webapp/#p/inbox123/tasks/a07';
 	const report = [

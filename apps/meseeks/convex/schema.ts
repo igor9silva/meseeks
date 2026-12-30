@@ -28,7 +28,10 @@ export default defineSchema({
 		.index('by_recipient', ['owner', 'privateSubject'])
 		.index('by_nonce', ['owner', 'privateSubject', 'sender', 'nonce'])
 		.index('by_stage', ['owner', 'privateSubject', 'stage']),
-	mobileReviews: defineTable(reviewFields).index('by_recipient_kind', ['owner', 'privateSubject', 'kind']),
+	mobileReviews: defineTable(reviewFields)
+		.index('by_recipient_kind', ['owner', 'privateSubject', 'kind'])
+		.index('by_request', ['owner', 'privateSubject', 'kind', 'requestKey'])
+		.index('by_active', ['owner', 'privateSubject', 'active']),
 	mobileEvents: defineTable(eventFields).index('by_recipient', ['owner', 'privateSubject']),
 	mobileMarkers: defineTable({ ...recipientFields, through: v.number() }).index('by_recipient', ['owner', 'privateSubject']),
 
