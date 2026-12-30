@@ -44,7 +44,7 @@ function Dashboard() {
 	}
 	if (!data) return <Loading />;
 	const { items, events, through } = data;
-	const pending = items.filter((row) => row.decision === 'open').length;
+	const pending = items.filter((row) => row.decision === 'open' && row.stage !== 'done').length;
 	return (
 		<Tabs
 			defaultValue={data.simulation || pending > 0 ? 'decisions' : 'changes'}

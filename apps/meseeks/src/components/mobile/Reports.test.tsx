@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ReviewCard } from './Cards';
 import { readEmail, ReviewContent } from './ReviewContent';
 import { readReport, TaskReport } from './TaskReport';
 
@@ -22,6 +23,7 @@ test('mail quotes stay literal and separate from advice and the decision', () =>
 	expect(read.note).toBe('The quote is complete.');
 	expect(read.proposal).toBe('Archive the quote.');
 	const html = renderToStaticMarkup(<ReviewContent {...read} />);
+	expect(html).not.toContain('Trecho original');
 	expect(html).toContain('&lt;b&gt;Check the cover.&lt;/b&gt;');
 	expect(html.indexOf('Line three')).toBeLessThan(html.indexOf('</blockquote>'));
 	expect(html.indexOf('</blockquote>')).toBeLessThan(html.indexOf(read.note!));
@@ -29,6 +31,18 @@ test('mail quotes stay literal and separate from advice and the decision', () =>
 	expect(readEmail(mail.replace('mail.google.com', 'mail.google.com.invalid'))).toBeUndefined();
 	expect(readEmail('Previous unstructured text')).toBeUndefined();
 	expect(readEmail(mail.replace('> Line three', 'Line three'))).toBeUndefined();
+});
+
+test('only an open email can offer SPAM and chat resolutions are read-only', () => {
+	const answer = { title: 'Proofs', body: mail, decision: 'open', comment: '' } as const;
+	const props = { answer, data: null, save: () => undefined };
+	const current = renderToStaticMarkup(<ReviewCard {...props} kind="email-review" />);
+	for (const label of ['OK', 'Comentar', 'SPAM']) expect(current).toContain(label);
+	expect(current).toContain('Descadastrar desta lista e mover para Spam');
+	expect(renderToStaticMarkup(<ReviewCard {...props} kind="thread-proposal" />)).not.toContain('SPAM');
+	const closed = renderToStaticMarkup(<ReviewCard {...props} kind="email-review" stage="done" />);
+	expect(closed).toContain('Resolvido no chat');
+	expect(closed).not.toContain('<button');
 });
 
 test('reports preserve ownership, titles, priority, and date without turning input into arbitrary links', () => {

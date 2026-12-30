@@ -26,9 +26,6 @@ export function ReviewContent({ excerpt, note, proposal }: { excerpt: string; no
 	return (
 		<div className="space-y-3">
 			<figure className="rounded-lg border bg-muted/40 p-3">
-				<figcaption className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-					Trecho original
-				</figcaption>
 				<blockquote className="whitespace-pre-wrap border-l-2 border-muted-foreground/50 pl-3 text-sm leading-relaxed">
 					{excerpt}
 				</blockquote>

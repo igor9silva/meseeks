@@ -44,7 +44,12 @@ function marker(ctx: QueryCtx, recipient: Recipient) {
 }
 const stale = () => new ConvexError('The proposal changed. Review the current version before responding.');
 const open = { decision: 'open', comment: '' } as const;
-const summary = { open: 'Decision needed', comment: 'Comment saved', ok: 'OK saved' };
+const summary = {
+	open: 'Decision needed',
+	comment: 'Comment saved',
+	ok: 'OK saved',
+	spam: 'SPAM · Descadastrar desta lista e mover para Spam',
+};
 function validateAnswer(answer: Answer) {
 	if (answer.title.length > 180 || answer.body.length > 4000 || answer.comment.length > 2000)
 		throw new ConvexError('Text is too long.');
@@ -245,6 +250,8 @@ export const respond = mutation({
 		if (!base || !belongsTo(base, recipient)) throw stale();
 		const row = await versions(ctx, recipient, base.kind).first();
 		if (!row) throw stale();
+		if (row.decision === 'open' && row.stage === 'done') throw stale();
+		if (answer.decision === 'spam' && row.kind !== 'email-review') throw stale();
 		// Replaying the same command after closing the page must not create another delivery.
 		const same =
 			row.title === answer.title &&
@@ -297,6 +304,25 @@ export const inbox = internalQuery({
 	handler: async (ctx, { owner }) => {
 		const recipient = await operatorRecipient(ctx, owner);
 		return current(ctx, recipient);
+	},
+});
+// A chat response can settle an outstanding email without approving the original
+// suggestion. Keep the decision untouched, reject late device writes and log the result.
+export const _resolveEmailFromChat = internalMutation({
+	args: { owner: v.id('users'), id: v.id('mobileReviews'), result: v.string() },
+	returns: v.null(),
+	handler: async (ctx, { owner, id, result }) => {
+		const recipient = requirePrivate(await operatorRecipient(ctx, owner));
+		const row = await versions(ctx, recipient, 'email-review').first();
+		if (!row || row._id !== id || row.decision !== 'open' || !result.trim() || result.length > 500) throw stale();
+		if (row.stage === 'done') return null;
+		if (row.stage !== 'waiting') throw stale();
+		await ctx.db.patch(id, { stage: 'done' });
+		await ctx.db.insert('mobileEvents', {
+			...recipient,
+			text: `${row.title} · v${row.version} · Resolvido no chat · ${result.trim()}`,
+		});
+		return null;
 	},
 });
 const next = {

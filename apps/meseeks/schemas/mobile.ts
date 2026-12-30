@@ -1,7 +1,7 @@
 import { v, type Infer } from 'convex/values';
 
 export const kind = v.union(v.literal('thread-proposal'), v.literal('email-review'));
-export const decision = v.union(v.literal('open'), v.literal('ok'), v.literal('comment'));
+export const decision = v.union(v.literal('open'), v.literal('ok'), v.literal('comment'), v.literal('spam'));
 export const stage = v.union(
 	v.literal('waiting'),
 	v.literal('received'),

@@ -65,10 +65,12 @@ const fields: Record<string, string> = {
 };
 const versions = {
 	'thread-proposal': ['1.0', '2.0'],
-	'email-review': ['1.0', '1.1'],
+	'email-review': ['1.1', '1.7'],
 	'task-changes': ['1.0', '1.1'],
 	'calendar': ['1.0', '2.0'],
 };
+const spamAction = 'Descadastrar desta lista e mover para Spam';
+const decisionLabels = { ok: '✓ OK', comment: 'Comment', spam: 'SPAM' };
 const stages = {
 	waiting: 'Awaiting receipt',
 	received: 'Received by the Chief of Staff',
@@ -183,6 +185,7 @@ export function ReviewCard({
 	const { title, body, comment, decision } = answer;
 	const thread = kind === 'thread-proposal';
 	const mail = isPrivate && !thread ? readEmail(body) : undefined;
+	const handledInChat = decision === 'open' && stage === 'done';
 	function edit(patch: Partial<Answer>, now = false) {
 		save?.({ ...answer, decision: 'open', comment: '', ...patch }, now);
 	}
@@ -274,7 +277,8 @@ export function ReviewCard({
 						)}
 					</>
 				)}
-				{isPrivate && writing && decision === 'open' && (
+				{decision === 'spam' && <p className="text-sm font-semibold">SPAM · {spamAction}</p>}
+				{isPrivate && writing && decision === 'open' && !handledInChat && (
 					<Textarea
 						aria-label="Comment"
 						maxLength={2000}
@@ -298,9 +302,10 @@ export function ReviewCard({
 						<p className="whitespace-pre-wrap">{comment}</p>
 					))}
 			</CardContent>
-			{(save || status || decision !== 'open') && (
+			{(save || status || decision !== 'open' || handledInChat) && (
 				<CardFooter className="flex-wrap gap-2 border-t p-4">
-					{save && decision === 'open' && (
+					{handledInChat && <CardDescription role="status">Resolvido no chat</CardDescription>}
+					{save && decision === 'open' && !handledInChat && (
 						<div className="flex flex-wrap gap-2">
 							{isPrivate && writing ? (
 								<Button
@@ -339,6 +344,17 @@ export function ReviewCard({
 							>
 								{writing ? 'Cancel' : mail ? 'Comentar' : 'Comment'}
 							</Button>
+							{!thread && !old && !writing && !comment.trim() && (
+								<Button
+									variant="outline"
+									className="h-11"
+									title={spamAction}
+									aria-label={'SPAM · ' + spamAction}
+									onClick={() => edit({ decision: 'spam' }, true)}
+								>
+									SPAM
+								</Button>
+							)}
 						</div>
 					)}
 					{status ??
@@ -348,7 +364,7 @@ export function ReviewCard({
 									role="status"
 									className={stage === 'failed' ? 'text-destructive' : undefined}
 								>
-									{decision === 'ok' ? '✓ OK' : 'Comment'} ·{' '}
+									{decisionLabels[decision]} ·{' '}
 									{data === null && stage === 'done'
 										? 'Completed'
 										: data === null && stage === 'failed'
