@@ -228,12 +228,10 @@ test('verified PRO identity reopens across sessions with a separate inbox, histo
 	await expect(first.mutation(api.mobile.respond, ok)).rejects.toThrow();
 	await expect(first.mutation(api.mobile.mark, { id: event._id })).rejects.toThrow();
 	await expect(t.mutation(internal.mobile.advance, { owner, id: ok.id, stage: 'received' })).rejects.toThrow();
-	const id = await t.mutation(internal.mobile.publish, {
+	const requestKey = 'catalog';
+	const [id] = await t.mutation(internal.mobile._publishBatch, {
 		owner,
-		kind,
-		previous: null,
-		title: ok.title,
-		body: ok.body,
+		entries: [{ kind, key: requestKey, previous: null, title: ok.title, body: ok.body }],
 	});
 	await first.mutation(api.mobile.respond, { ...ok, id });
 	const answered = await first.query(api.mobile.panel, {});
@@ -245,7 +243,7 @@ test('verified PRO identity reopens across sessions with a separate inbox, histo
 		events: [],
 		items: [{ _id: id, version: 1, decision: 'ok' }],
 	});
-	expect(await reopened.query(api.mobile.history, { kind })).toHaveLength(1);
+	expect(await reopened.query(api.mobile.history, { kind, requestKey })).toHaveLength(1);
 	const historyPage = { paginationOpts: { numItems: 15, cursor: null } };
 	expect((await reopened.query(api.mobile.changes, historyPage)).page).toEqual(answered.events);
 	await expect(outsider.query(api.mobile.changes, historyPage)).rejects.toThrow();
@@ -261,9 +259,11 @@ test('spam belongs to the exact email and never approves the proposed action', a
 	enablePairing();
 	const device = await login();
 	await t.mutation(internal.mobile.connect, { id: await device.mutation(api.mobile.requestPairing, {}) });
-	const request = { owner, title: 'Sale', body: 'Archive.', previous: null };
-	const thread = await t.mutation(internal.mobile.publish, { ...request, kind: 'thread-proposal' });
-	const id = await t.mutation(internal.mobile.publish, { ...request, kind: 'email-review' });
+	const [thread, id] = await t.mutation(internal.mobile._publishBatch, {
+		owner,
+		entries: [{ ...action, kind: 'thread-proposal' }, mailRequest()],
+	});
+	const request = (await device.query(api.mobile.panel, {})).items.find((row) => row._id === id)!;
 	const choice = { ...ok, id, title: request.title, body: request.body, decision: 'spam' } as const;
 	await expect(device.mutation(api.mobile.respond, { ...choice, id: thread })).rejects.toThrow();
 	await expect(device.mutation(api.mobile.respond, { ...choice, comment: 'Also OK' })).rejects.toThrow();
@@ -273,32 +273,27 @@ test('spam belongs to the exact email and never approves the proposed action', a
 	expect((await t.query(internal.mobile.pending, {}))?.decisions).toMatchObject([
 		{ _id: id, decision: 'spam', stage: 'waiting', comment: '' },
 	]);
-	await expect(
-		t.mutation(internal.mobile._resolveEmailFromChat, { owner, id, result: 'Archived' }),
-	).rejects.toThrow();
 	await device.mutation(api.mobile.respond, { ...choice, expected: 'spam', decision: 'open' });
 	expect((await t.query(internal.mobile.pending, {}))?.decisions).toEqual([]);
 });
 
-test('a chat resolution preserves the original email without creating a device answer or moving the read marker', async () => {
-	const { t, owner, other, login, ok } = await privateFixture(anonymous);
+test('only a Dashboard response can move a private request forward, and a single-slot publish is rejected', async () => {
+	const { t, owner, login } = await privateFixture(anonymous);
 	enablePairing();
 	const user = await login();
 	await t.mutation(internal.mobile.connect, { id: await user.mutation(api.mobile.requestPairing, {}) });
-	const request = { owner, title: ok.title, body: ok.body, previous: null, kind: 'email-review' } as const;
-	const id = await t.mutation(internal.mobile.publish, request);
-	const result = { owner, id, result: 'Unsubscribed and moved to spam.' };
-	await expect(t.mutation(internal.mobile._resolveEmailFromChat, { ...result, owner: other })).rejects.toThrow();
-	await t.mutation(internal.mobile._resolveEmailFromChat, result);
-	await t.mutation(internal.mobile._resolveEmailFromChat, result);
+	const [id] = await t.mutation(internal.mobile._publishBatch, { owner, entries: [mailRequest()] });
 	const panel = await user.query(api.mobile.panel, {});
-	expect(panel.through).toBe(0);
-	expect(panel.events).toHaveLength(2);
-	expect(panel.events[0].text).toContain(result.result);
-	expect(panel.items).toMatchObject([{ _id: id, stage: 'done', decision: 'open', comment: '' }]);
-	await expect(user.mutation(api.mobile.respond, { ...ok, id })).rejects.toThrow();
-	await t.mutation(internal.mobile.publish, { ...request, previous: id });
-	await expect(t.mutation(internal.mobile._resolveEmailFromChat, result)).rejects.toThrow();
+	for (const kind of ['email-review', 'thread-proposal'] as const) {
+		await expect(
+			t.mutation(internal.mobile.publish, { owner, kind, title: 'Old', body: 'Replace', previous: null }),
+		).rejects.toThrow('Use the decision queue');
+	}
+	for (const stage of ['received', 'running', 'failed', 'done'] as const) {
+		await expect(t.mutation(internal.mobile.advance, { owner, id, stage })).rejects.toThrow();
+	}
+	expect(await user.query(api.mobile.panel, {})).toEqual(panel);
+	expect((await t.query(internal.mobile.pending, {}))?.decisions).toEqual([]);
 });
 
 test('rejects unknown deployments, ambiguous simulation settings and incomplete private bindings', async () => {
@@ -505,12 +500,9 @@ test('two approved anonymous accounts share messages and reviews, even with sepa
 	await expect(outsider.mutation(api.mobile.send, args)).rejects.toThrow();
 	await expect(t.query(api.mobile.conversation, {})).rejects.toThrow();
 	await expect(phone.mutation(api.mobile.loadExamples, {})).rejects.toThrow();
-	const reviewId = await t.mutation(internal.mobile.publish, {
+	const [reviewId] = await t.mutation(internal.mobile._publishBatch, {
 		owner,
-		previous: null,
-		kind: 'thread-proposal',
-		title: ok.title,
-		body: ok.body,
+		entries: [{ key: 'test-thread', previous: null, kind: 'thread-proposal', title: ok.title, body: ok.body }],
 	});
 	await laptop.mutation(api.mobile.respond, { ...ok, id: reviewId });
 	expect(await t.query(internal.mobile.pending, {})).toMatchObject({
@@ -680,7 +672,7 @@ test('duplicates, conflicts and partial batches cannot replace an existing revie
 		entries: [{ ...mailRequest(), previous: id, ids: ['ee08'] }],
 	});
 	expect(replaced).not.toBe(id);
-	await expect(t.mutation(internal.mobile._resolveEmailFromChat, { owner, id, result: 'old' })).rejects.toThrow();
+	await expect(t.mutation(internal.mobile.advance, { owner, id, stage: 'received' })).rejects.toThrow();
 	expect((await user.query(api.mobile.panel, {})).items).toMatchObject([{ _id: replaced, messageIds: ['ee08'] }]);
 });
 

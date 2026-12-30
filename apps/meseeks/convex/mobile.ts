@@ -310,7 +310,8 @@ export const respond = mutation({
 	},
 });
 
-// The operator works through authenticated Convex tooling on the PR Preview only.
+// Single-slot publishing is only for the isolated gallery. Existing private
+// records stay readable. New private requests always need a distinct identity.
 export const publish = internalMutation({
 	args: {
 		owner: v.id('users'),
@@ -322,7 +323,7 @@ export const publish = internalMutation({
 	returns: v.id('mobileReviews'),
 	handler: async (ctx, { owner, kind, previous, title, body }) => {
 		const recipient = await operatorRecipient(ctx, owner);
-		if (kind === 'action') throw new ConvexError('Use the decision queue.');
+		if (recipient.privateSubject || kind === 'action') throw new ConvexError('Use the decision queue.');
 		if (!(await ctx.db.get(owner)) || !title.trim() || !body.trim()) throw stale();
 		const row = await versions(ctx, recipient, kind).first();
 		if ((row?._id ?? null) !== previous) throw stale();
@@ -431,27 +432,6 @@ export const inbox = internalQuery({
 	handler: async (ctx, { owner }) => {
 		const recipient = await operatorRecipient(ctx, owner);
 		return current(ctx, recipient);
-	},
-});
-// A chat response can settle an outstanding email without approving the original
-// suggestion. Keep the decision untouched, reject late device writes and log the result.
-export const _resolveEmailFromChat = internalMutation({
-	args: { owner: v.id('users'), id: v.id('mobileReviews'), result: v.string() },
-	returns: v.null(),
-	handler: async (ctx, { owner, id, result }) => {
-		const recipient = requirePrivate(await operatorRecipient(ctx, owner));
-		const target = await ctx.db.get(id);
-		if (!target || !belongsTo(target, recipient) || target.kind !== 'email-review') throw stale();
-		const row = await versions(ctx, recipient, 'email-review', target.requestKey).first();
-		if (!row || row._id !== id || row.decision !== 'open' || !result.trim() || result.length > 500) throw stale();
-		if (row.stage === 'done') return null;
-		if (row.stage !== 'waiting') throw stale();
-		await ctx.db.patch(id, { stage: 'done', ...(row.requestKey && { active: false }) });
-		await ctx.db.insert('mobileEvents', {
-			...recipient,
-			text: `${row.title} · v${row.version} · Resolvido no chat · ${result.trim()}`,
-		});
-		return null;
 	},
 });
 const next = {
