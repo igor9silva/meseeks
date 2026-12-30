@@ -246,6 +246,9 @@ test('verified PRO identity reopens across sessions with a separate inbox, histo
 		items: [{ _id: id, version: 1, decision: 'ok' }],
 	});
 	expect(await reopened.query(api.mobile.history, { kind })).toHaveLength(1);
+	const historyPage = { paginationOpts: { numItems: 15, cursor: null } };
+	expect((await reopened.query(api.mobile.changes, historyPage)).page).toEqual(answered.events);
+	await expect(outsider.query(api.mobile.changes, historyPage)).rejects.toThrow();
 	await expect(outsider.query(api.mobile.panel, {})).rejects.toThrow();
 	await expect(outsider.mutation(api.mobile.respond, { ...ok, id })).rejects.toThrow();
 	await expect(outsider.mutation(api.mobile.mark, { id: answered.events[0]._id })).rejects.toThrow();
@@ -415,6 +418,10 @@ test('only private Chief reports create one bookmarkable change, including on re
 	await phone.mutation(api.mobile.mark, { id: events[0]._id });
 	expect((await phone.query(api.mobile.panel, {})).events).toEqual([]);
 	expect(await phone.query(api.mobile.conversation, {})).toHaveLength(3);
+	const historyPage = { paginationOpts: { numItems: 15, cursor: null } };
+	const restored = await phone.query(api.mobile.changes, historyPage);
+	expect(restored.page).toEqual(events);
+	expect(restored.isDone).toBe(true);
 });
 test('two approved anonymous accounts share messages and reviews, even with separate sessions and no Google record', async () => {
 	const { t, login, owner, other, session, createAccount, ok } = await privateFixture(anonymous);
@@ -594,4 +601,46 @@ test('paired Preview offers only anonymous login and keeps origin checks', async
 	expect(regular.socialProviders.google?.clientId).toBe(input.googleClientId);
 	expect(regular.advanced.cookies.convex_jwt.attributes.httpOnly).toBe(false);
 	expect(regular.plugins.map((p) => p.id)).not.toContain('anonymous');
+});
+
+test('reading pages never moves the marker and a mark never removes changes, even past the badge limit', async () => {
+	const { t, user, outsider, owner } = await setup();
+	const page = { paginationOpts: { cursor: null, numItems: 15 } };
+	await expect(t.query(api.mobile.changes, page)).rejects.toThrow();
+	await expect(user.query(api.mobile.changes, { paginationOpts: { cursor: null, numItems: 999 } })).rejects.toThrow();
+	await t.run(async (ctx) => {
+		for (let index = 0; index < 55; index++) {
+			await ctx.db.insert('mobileEvents', { owner, text: 'Change ' + index });
+		}
+		await ctx.db.insert('mobileEvents', { owner, privateSubject: 'private', text: 'Separate account' });
+	});
+	const first = await user.query(api.mobile.changes, page);
+	expect(first.page).toHaveLength(15);
+	expect(first.isDone).toBe(false);
+	expect((await outsider.query(api.mobile.changes, page)).page).toEqual([]);
+	expect(await user.query(api.mobile.panel, {})).toMatchObject({ through: 0, truncated: true });
+
+	const next = { paginationOpts: { cursor: first.continueCursor, numItems: 50 } };
+	const older = await user.query(api.mobile.changes, next);
+	expect(older.isDone).toBe(true);
+	const history = first.page.concat(older.page);
+	expect(new Set(history.map((entry) => entry._id)).size).toBe(56);
+	expect(history.every((entry) => entry.privateSubject === undefined)).toBe(true);
+	expect((await user.query(api.mobile.panel, {})).through).toBe(0);
+	await user.mutation(api.mobile.mark, { id: older.page[0]._id });
+	expect((await user.query(api.mobile.panel, {})).events).toEqual(first.page);
+	await user.mutation(api.mobile.mark, { id: first.page[0]._id });
+	await user.mutation(api.mobile.mark, { id: older.page[0]._id });
+	expect((await user.query(api.mobile.panel, {})).events).toEqual([]);
+	expect((await user.query(api.mobile.changes, page)).page).toEqual(first.page);
+	expect((await user.query(api.mobile.changes, next)).page).toEqual(older.page);
+
+	await t.run((ctx) => ctx.db.insert('mobileEvents', { owner, text: 'Arrived later' }));
+	await user.mutation(api.mobile.mark, { id: first.page[0]._id });
+	const panel = await user.query(api.mobile.panel, {});
+	expect(panel.events.map((entry) => entry.text)).toEqual(['Arrived later']);
+	expect(panel.items[0].decision).toBe('open');
+	expect((await user.query(api.mobile.changes, page)).page[1]).toEqual(first.page[0]);
+	process.env.ENV_TYPE = 'production';
+	await expect(user.query(api.mobile.changes, page)).rejects.toThrow();
 });

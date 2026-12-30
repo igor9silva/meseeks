@@ -1,4 +1,6 @@
 import { v, ConvexError } from 'convex/values';
+import { query as zodQuery } from 'lib/convex';
+import { paginationOptionsSchema } from 'schemas/paginationOptionsSchema';
 import {
 	change,
 	decision,
@@ -149,6 +151,7 @@ export const panel = query({
 		const recipient = await dashboardRecipient(ctx);
 		const items = await current(ctx, recipient);
 		const through = (await marker(ctx, recipient))?.through ?? 0;
+		// only the unread badge and older preview clients use this bounded window.
 		const events = await ctx.db
 			.query('mobileEvents')
 			.withIndex('by_recipient', (q) =>
@@ -167,6 +170,24 @@ export const panel = query({
 			through,
 			truncated: events.length > 50,
 		};
+	},
+});
+// never use the read marker as a cursor. moving it must leave loaded pages intact.
+export const changes = zodQuery({
+	args: {
+		paginationOpts: paginationOptionsSchema.extend({
+			numItems: paginationOptionsSchema.shape.numItems.int().min(1).max(50),
+		}),
+	},
+	handler: async (ctx, { paginationOpts }) => {
+		const recipient = await dashboardRecipient(ctx);
+		return ctx.db
+			.query('mobileEvents')
+			.withIndex('by_recipient', (q) =>
+				q.eq('owner', recipient.owner).eq('privateSubject', recipient.privateSubject),
+			)
+			.order('desc')
+			.paginate(paginationOpts);
 	},
 });
 export const history = query({

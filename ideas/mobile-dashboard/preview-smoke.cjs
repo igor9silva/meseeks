@@ -81,7 +81,8 @@ async function test(engine) {
 		await shot('decisions');
 		await tab(/Changes 4/).click();
 		const viewport = page.locator('main > .overflow-auto');
-		const lastChange = page.getByRole('tabpanel').locator('section').last();
+		const changes = page.getByRole('list', { name: 'Changes, newest first' });
+		const lastChange = changes.locator(':scope > li').last();
 		await page.locator('[data-kind=task-changes]').waitFor();
 		const calendar = page.locator('.agenda-shell');
 		assert.equal(await calendar.locator('tbody tr').count(), 5);
@@ -118,8 +119,16 @@ async function test(engine) {
 		await shot('after');
 		await page.reload();
 		await tab(/Changes 4/).click();
+		const line = page.getByRole('separator', { name: 'Last read' });
 		await button('Mark as seen').click();
 		await tab(/Changes 0/).waitFor();
+		await line.waitFor();
+		assert.equal(await changes.locator(':scope > li').count(), 4);
+		await page.reload();
+		await tab(/Changes 0/).click();
+		await line.waitFor();
+		assert.equal(await changes.locator(':scope > li').count(), 4);
+		assert.equal(await tab(/Messages/).count(), 0);
 		await tab(/Decisions 2/).click();
 		await page.emulateMedia({ colorScheme: 'light' });
 		await page.waitForSelector('html[data-theme="default-light"]', { state: 'attached' });

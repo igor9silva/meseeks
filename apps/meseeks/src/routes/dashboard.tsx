@@ -5,12 +5,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@reactor/ui/tabs';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
-import { Bookmark } from 'lucide-react';
+import { Bookmark, ListChecks } from 'lucide-react';
 import { useState } from 'react';
-import { Catalog, InfoCard } from '~/components/mobile/Cards';
+import { Catalog } from '~/components/mobile/Cards';
 import { SavedCard } from '~/components/mobile/SavedCard';
-import { TaskReport } from '~/components/mobile/TaskReport';
-import { Conversation } from '~/components/mobile/Conversation';
+import { Changes } from '~/components/mobile/Changes';
 import { DeviceAccess } from '~/components/mobile/DeviceAccess';
 import { Loading } from '~/components/Loading';
 
@@ -29,7 +28,6 @@ export const Route = createFileRoute('/dashboard')({
 
 function Dashboard() {
 	const data = useQuery(api.mobile.panel);
-	const mark = useMutation(api.mobile.mark);
 	const seed = useMutation(api.mobile.loadExamples);
 	const [error, setError] = useState(false);
 	const [busy, setBusy] = useState(false);
@@ -49,27 +47,40 @@ function Dashboard() {
 	const pending = items.filter((row) => row.decision === 'open').length;
 	return (
 		<Tabs
-			defaultValue={data.simulation ? 'decisions' : 'messages'}
+			defaultValue={data.simulation || pending > 0 ? 'decisions' : 'changes'}
 			className="w-full min-w-0 space-y-4 p-3 pb-8 sm:p-6 [overflow-wrap:anywhere]"
 		>
 			<div className="flex items-center justify-between">
 				<h1 className="text-2xl font-bold">Dashboard</h1>
 				<Badge variant="secondary">{data.simulation ? 'Simulation' : 'Private'}</Badge>
 			</div>
-			<TabsList aria-label="Dashboard" className="flex h-auto w-full">
-				{!data.simulation && (
-					<TabsTrigger className="min-h-10 flex-1 px-1" value="messages">
-						Messages
-					</TabsTrigger>
-				)}
-				<TabsTrigger className="min-h-10 flex-1 gap-1.5 px-1" value="decisions">
-					Decisions <span className="text-xs tabular-nums">{pending}</span>
+			<TabsList aria-label="Dashboard" className="flex h-auto w-full gap-2 rounded-none bg-transparent p-0">
+				<TabsTrigger
+					className="min-w-0 flex-1 flex-col items-start gap-1 rounded-2xl border p-3 data-[state=active]:border-teal-600 data-[state=active]:bg-teal-500/5"
+					value="decisions"
+				>
+					<span className="flex items-center gap-2">
+						<ListChecks className="size-4" aria-hidden="true" />
+						Decisions
+					</span>
+					<span className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
+						<strong className="text-2xl tabular-nums text-foreground">{pending}</strong> pending
+					</span>
 				</TabsTrigger>
-				<TabsTrigger className="min-h-10 flex-1 gap-1.5 px-1" value="changes">
-					Changes{' '}
-					<span className="text-xs tabular-nums">
-						{events.length}
-						{data.truncated ? '+' : ''}
+				<TabsTrigger
+					className="min-w-0 flex-1 flex-col items-start gap-1 rounded-2xl border p-3 data-[state=active]:border-teal-600 data-[state=active]:bg-teal-500/5"
+					value="changes"
+				>
+					<span className="flex items-center gap-2">
+						<Bookmark className="size-4" aria-hidden="true" />
+						Changes
+					</span>
+					<span className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
+						<strong className="text-2xl tabular-nums text-foreground">
+							{events.length}
+							{data.truncated ? '+' : ''}
+						</strong>{' '}
+						unread
 					</span>
 				</TabsTrigger>
 				{data.simulation && (
@@ -84,11 +95,6 @@ function Dashboard() {
 				</p>
 			)}
 			{/* Keep in-flight edits mounted when switching tabs. The PRO shell owns scrolling. */}
-			{!data.simulation && (
-				<TabsContent value="messages" forceMount className="data-[state=inactive]:hidden">
-					<Conversation key={data.owner} />
-				</TabsContent>
-			)}
 			<TabsContent value="decisions" forceMount className="space-y-4 data-[state=inactive]:hidden">
 				{!items.length && (
 					<Card className="space-y-3 p-5">
@@ -123,43 +129,8 @@ function Dashboard() {
 					</details>
 				)}
 			</TabsContent>
-			<TabsContent value="changes" className="space-y-5">
-				<div className="flex items-center justify-between gap-2">
-					<CardDescription>{through ? 'Since your last bookmark' : 'From the beginning'}</CardDescription>
-					<Button
-						variant="outline"
-						className="h-11"
-						disabled={!events.length || busy}
-						onClick={() => run(() => mark({ id: events[0]._id }))}
-					>
-						<Bookmark />
-						Mark as seen
-					</Button>
-				</div>
-				{!events.length && <CardDescription>No new changes.</CardDescription>}
-				{events.map((e) => (
-					<section className="space-y-3" key={e._id}>
-						<div className="flex items-baseline gap-3 text-sm">
-							<time className="shrink-0 tabular-nums text-muted-foreground">
-								{new Date(e._creationTime).toLocaleTimeString('en-GB', {
-									hour: '2-digit',
-									minute: '2-digit',
-								})}
-							</time>
-							{!data.simulation && e.card === 'task-changes' ? (
-								<TaskReport body={e.text} />
-							) : (
-								<p>{e.text}</p>
-							)}
-						</div>
-						{data.simulation && e.card && <InfoCard kind={e.card} />}
-					</section>
-				))}
-				{data.truncated && (
-					<CardDescription>
-						Showing the latest 50 changes. Marking them as seen includes earlier changes.
-					</CardDescription>
-				)}
+			<TabsContent value="changes">
+				<Changes key={data.owner} through={through} simulation={data.simulation} />
 			</TabsContent>
 			{data.simulation && (
 				<TabsContent value="catalog" className="space-y-4">
