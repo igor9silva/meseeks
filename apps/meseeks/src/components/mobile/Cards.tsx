@@ -1,5 +1,6 @@
 import { SampleCalendar, sampleDay } from './Calendar';
 import { TaskChanges } from './TaskChanges';
+import { readEmail, ReviewContent } from './ReviewContent';
 import { Button } from '@reactor/ui/button';
 import { Card, CardTitle, CardDescription, CardHeader, CardContent, CardFooter } from '@reactor/ui/card';
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } from '@reactor/ui/dialog';
@@ -181,6 +182,7 @@ export function ReviewCard({
 	const isPrivate = data === null;
 	const { title, body, comment, decision } = answer;
 	const thread = kind === 'thread-proposal';
+	const mail = isPrivate && !thread ? readEmail(body) : undefined;
 	function edit(patch: Partial<Answer>, now = false) {
 		save?.({ ...answer, decision: 'open', comment: '', ...patch }, now);
 	}
@@ -193,7 +195,9 @@ export function ReviewCard({
 							{data.model} · {data.project}
 						</CardTitle>
 					) : (
-						<CardDescription>{thread ? 'New conversation' : (data?.sender ?? 'Email')}</CardDescription>
+						<CardDescription className="min-w-0">
+							{thread ? 'New conversation' : (mail?.sender ?? data?.sender ?? 'Email')}
+						</CardDescription>
 					)}
 					{header}
 				</div>
@@ -203,6 +207,19 @@ export function ReviewCard({
 					</CardDescription>
 				)}
 				{!thread && <CardTitle className="text-lg leading-snug">{title}</CardTitle>}
+				{mail && (
+					<div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+						<span className="text-muted-foreground">{mail.account}</span>
+						<a
+							className="py-2 font-medium underline underline-offset-4"
+							href={mail.url}
+							rel="noreferrer"
+							target="_blank"
+						>
+							Abrir no Gmail
+						</a>
+					</div>
+				)}
 			</CardHeader>
 			<CardContent className="space-y-2 p-4 pt-0">
 				{thread ? (
@@ -228,10 +245,12 @@ export function ReviewCard({
 					</>
 				) : (
 					<>
-						{data?.excerpt && (
-							<blockquote className="whitespace-pre-wrap border-l-2 pl-3 text-sm text-muted-foreground">
-								{data.excerpt}
-							</blockquote>
+						{mail ? (
+							<ReviewContent {...mail} />
+						) : data?.excerpt ? (
+							<ReviewContent excerpt={data.excerpt} proposal={body} />
+						) : (
+							<p className="whitespace-pre-wrap leading-relaxed">{body}</p>
 						)}
 						{!old && data?.article && (
 							<Dialog>
@@ -252,9 +271,6 @@ export function ReviewCard({
 									</DialogDescription>
 								</DialogContent>
 							</Dialog>
-						)}
-						{(isPrivate || decision !== 'comment') && (
-							<p className="whitespace-pre-wrap leading-relaxed">{body}</p>
 						)}
 					</>
 				)}
@@ -283,9 +299,9 @@ export function ReviewCard({
 					))}
 			</CardContent>
 			{(save || status || decision !== 'open') && (
-				<CardFooter className="flex-wrap gap-2 p-4 pt-0">
+				<CardFooter className="flex-wrap gap-2 border-t p-4">
 					{save && decision === 'open' && (
-						<div className="flex gap-2">
+						<div className="flex flex-wrap gap-2">
 							{isPrivate && writing ? (
 								<Button
 									className="h-11"
@@ -321,7 +337,7 @@ export function ReviewCard({
 									setDraftComment('');
 								}}
 							>
-								{writing ? 'Cancel' : 'Comment'}
+								{writing ? 'Cancel' : mail ? 'Comentar' : 'Comment'}
 							</Button>
 						</div>
 					)}

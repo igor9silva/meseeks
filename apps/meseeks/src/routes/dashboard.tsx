@@ -9,6 +9,7 @@ import { Bookmark } from 'lucide-react';
 import { useState } from 'react';
 import { Catalog, InfoCard } from '~/components/mobile/Cards';
 import { SavedCard } from '~/components/mobile/SavedCard';
+import { TaskReport } from '~/components/mobile/TaskReport';
 import { Conversation } from '~/components/mobile/Conversation';
 import { DeviceAccess } from '~/components/mobile/DeviceAccess';
 import { Loading } from '~/components/Loading';
@@ -145,7 +146,11 @@ function Dashboard() {
 									minute: '2-digit',
 								})}
 							</time>
-							<p>{e.text}</p>
+							{!data.simulation && e.card === 'task-changes' ? (
+								<TaskReport body={e.text} />
+							) : (
+								<p>{e.text}</p>
+							)}
 						</div>
 						{data.simulation && e.card && <InfoCard kind={e.card} />}
 					</section>

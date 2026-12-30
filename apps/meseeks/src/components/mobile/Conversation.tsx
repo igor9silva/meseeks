@@ -4,6 +4,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from 'convex/_generated/api';
 import { useRef, useState } from 'react';
 import { Loading } from '~/components/Loading';
+import { TaskReport } from './TaskReport';
 
 const receipts = { waiting: 'Queued', received: 'Received by Chief', done: 'Answered' };
 
@@ -98,7 +99,11 @@ export function Conversation() {
 									})}
 								</time>
 							</div>
-							<p className="whitespace-pre-wrap">{row.body}</p>
+							{row.sender === 'chief' && row.nonce.startsWith('task-changes.') ? (
+								<TaskReport body={row.body} />
+							) : (
+								<p className="whitespace-pre-wrap">{row.body}</p>
+							)}
 							{row.sender === 'user' && (
 								<p className="mt-2 text-xs text-muted-foreground">{receipts[row.stage]}</p>
 							)}

@@ -28,6 +28,32 @@ bunx convex run --deployment "$target" mobile:pending '{}'
 
 ---
 
+# Cartões do painel privado
+
+Para uma decisão de e-mail, use o assunto literal em `title` e o formato abaixo em `body`. Cada linha do trecho original começa com `> `, inclusive as linhas vazias. O contexto do Chief cabe em uma linha opcional. A ação após “Minha sugestão” é o que o botão OK aprova. Use o link do Gmail da conta correta. Nunca inclua totais ou resumos da rodada. Antes de substituir uma proposta, resolva ou preserve a decisão pendente.
+
+```text
+De · Remetente
+Conta · studio@example.test
+https://mail.google.com/mail/u/?authuser=studio%40example.test#all/abc123
+> Trecho literal da mensagem
+Minha leitura · Contexto opcional
+Minha sugestão
+Marcar como lido e arquivar.
+```
+
+Para publicar alterações verificadas, use `mobile:post` com `nonce` começando por `task-changes.` e uma chave estável por edição. Um envio gera uma mensagem e uma entrada em Changes. Não marcar como visto pelo usuário. Use um grupo por responsável e uma tarefa por linha. Prioridades 🔴, 🟠, 🔵 e ⚪. Preserve o título literal. Divida por grupos ou partes completas antes de 4.000 caracteres.
+
+```text
+TickTick · 01/01
+## Responsável
+🟠 [Conferir prova](https://ticktick.com/webapp/#p/inbox123/tasks/abc123) · Estúdio · 03/01 — Data atualizada.
+## Em acompanhamento
+🔵 [Impressão](https://ticktick.com/webapp/#p/inbox123/tasks/abc124) · Estúdio · Sem data — Orçamento registrado.
+```
+
+---
+
 # Histórico de testes em simulação
 
 As instruções abaixo descrevem o ambiente antigo com exemplos isolados. Reserve-as para regressão com dados fictícios em outra instância. A branch agora abre a versão privada.

@@ -399,6 +399,23 @@ function enablePairing() {
 	process.env.MOBILE_PRIVATE_PAIRING = '1';
 }
 const anonymous = { anonymous: true, verified: false };
+test('only private Chief reports create one bookmarkable change, including on retry', async () => {
+	const { t, login } = await privateFixture(anonymous);
+	enablePairing();
+	const phone = await login();
+	await t.mutation(internal.mobile.connect, { id: await phone.mutation(api.mobile.requestPairing, {}) });
+	const report = { nonce: 'task-changes.morning', body: 'TickTick · morning' };
+	await phone.mutation(api.mobile.send, report);
+	await t.mutation(internal.mobile.post, { nonce: 'chief-note', body: 'Hello' });
+	expect((await phone.query(api.mobile.panel, {})).events).toEqual([]);
+	const post = await t.mutation(internal.mobile.post, report);
+	expect(await t.mutation(internal.mobile.post, report)).toBe(post);
+	const { events } = await phone.query(api.mobile.panel, {});
+	expect(events).toMatchObject([{ card: 'task-changes', text: report.body }]);
+	await phone.mutation(api.mobile.mark, { id: events[0]._id });
+	expect((await phone.query(api.mobile.panel, {})).events).toEqual([]);
+	expect(await phone.query(api.mobile.conversation, {})).toHaveLength(3);
+});
 test('two approved anonymous accounts share messages and reviews, even with separate sessions and no Google record', async () => {
 	const { t, login, owner, other, session, createAccount, ok } = await privateFixture(anonymous);
 	enablePairing();

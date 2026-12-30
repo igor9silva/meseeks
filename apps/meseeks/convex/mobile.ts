@@ -341,6 +341,10 @@ async function writeMessage(
 		if (previous.body !== body) throw new ConvexError('Message already exists.');
 		return previous._id;
 	}
+	// A retry returns above, so one private report produces one bookmarkable event.
+	if (sender === 'chief' && nonce.startsWith('task-changes.')) {
+		await ctx.db.insert('mobileEvents', { ...recipient, text: body, card: 'task-changes' });
+	}
 	return ctx.db.insert('mobileMessages', {
 		...recipient,
 		sender,
