@@ -1,6 +1,6 @@
 import { SampleCalendar, sampleDay } from './Calendar';
 import { TaskChanges } from './TaskChanges';
-import { readEmail, ReviewContent } from './ReviewContent';
+import { ActionContent, readEmail, ReviewContent, Suggestion } from './ReviewContent';
 import { Button } from '@reactor/ui/button';
 import { Card, CardTitle, CardDescription, CardHeader, CardContent, CardFooter } from '@reactor/ui/card';
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } from '@reactor/ui/dialog';
@@ -273,14 +273,14 @@ export function ReviewCard({
 						) : (
 							<p className="whitespace-pre-wrap">{body}</p>
 						)}
+						{isPrivate && <Suggestion text="O OK aprova abrir a conversa com o título e o texto acima." />}
 					</>
 				) : (
 					<>
-						{mail ? (
-							<ReviewContent {...mail} />
-						) : data?.excerpt ? (
-							<ReviewContent excerpt={data.excerpt} proposal={body} />
-						) : (
+						{mail && <ReviewContent {...mail} />}
+						{kind === 'action' && <ActionContent body={body} />}
+						{!mail && data?.excerpt && <ReviewContent excerpt={data.excerpt} proposal={body} />}
+						{!mail && !data?.excerpt && kind === 'email-review' && (
 							<p className="whitespace-pre-wrap leading-relaxed">{body}</p>
 						)}
 						{!old && data?.article && (

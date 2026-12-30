@@ -49,9 +49,39 @@ test('a standalone decision cannot be edited or mistaken for a mail or thread pr
 	const answer = { title: 'Print', body: 'Prepare a preview.', decision: 'open', comment: '' } as const;
 	const html = renderToStaticMarkup(<ReviewCard kind="action" data={null} answer={answer} save={() => undefined} />);
 	expect(html).toContain('Prepare a preview.');
+	expect(html).toContain('Minha sugestão');
 	expect(html).toContain('OK');
 	expect(html).toContain('Comment');
 	for (const text of ['<textarea', 'SPAM', 'Email', 'New conversation']) expect(html).not.toContain(text);
+});
+
+test('private actions separate context, trusted task links and the effect of OK, including in history', () => {
+	const task = 'https://ticktick.com/webapp/#p/inbox123/tasks/abc123';
+	const render = (body: string) => {
+		const answer = { title: 'Review', body, decision: 'open', comment: '' } as const;
+		return renderToStaticMarkup(<ReviewCard kind="action" data={null} answer={answer} />);
+	};
+	for (const sep of [' ', '\nMinha sugestão\n']) {
+		const html = render('Context.' + sep + 'O OK move a tarefa.\n' + task);
+		expect(html).toContain('href="' + task + '"');
+		expect(html.match(/Minha sugestão/g)).toHaveLength(1);
+		expect(html.indexOf('Context.')).toBeLessThan(html.indexOf('Minha sugestão'));
+		expect(html.indexOf('O OK move a tarefa.')).toBeGreaterThan(html.indexOf('Minha sugestão'));
+	}
+	const other = render('O OK autoriza um teste.\nhttps://example.test/other');
+	expect(other).toContain('https://example.test/other');
+	expect(other).not.toContain('href=');
+	expect(render('Context.\nMinha sugestão\n')).toContain('Context.');
+});
+
+test('thread proposals explain the effect of OK without changing the editable prompt', () => {
+	const answer = { title: 'Proofs', body: 'Review page two.', decision: 'open', comment: '' } as const;
+	const html = renderToStaticMarkup(
+		<ReviewCard kind="thread-proposal" data={null} answer={answer} save={() => undefined} />,
+	);
+	expect(html).toContain('Minha sugestão');
+	expect(html).toContain('O OK aprova abrir a conversa');
+	expect(html.match(/Review page two\./g)).toHaveLength(1);
 });
 
 test('reports preserve ownership, titles, priority, and date without turning input into arbitrary links', () => {
